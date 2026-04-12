@@ -92,9 +92,6 @@ void Sat_Dsl_Phy_CustomRadio::handleUpperPacket(Packet *packet)
     EV << packet->getDetailStringRepresentation(evFlags) << endl;
 
     // For custom radio, no LoRa preamble needed
-    auto signalPowerReq = packet->addTagIfAbsent<SignalPowerReq>();
-    signalPowerReq->setPower(mW(501.2)); // Default power
-
     cMessage *timer = new cMessage("transmissionTimer");
     timer->setKind(IRadioSignal::SIGNAL_PART_WHOLE);
     

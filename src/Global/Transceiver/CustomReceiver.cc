@@ -42,7 +42,7 @@ CustomReceiver::CustomReceiver() :
     minCollisionOverlap(SIMTIME_ZERO),
     numCollisions(0),
     numCN0Failures(0),
-    numTURejections(0),
+    numPURejections(0),
     numCN0Rejections(0)
 {
 }
@@ -93,6 +93,9 @@ void CustomReceiver::initialize(int stage)
         
         receptionCollisionSignal = registerSignal("receptionCollision");
 
+        enableDoppler                   = par("enableDoppler").boolValue();
+        useInterferenceMap              = par("useInterferenceMap").boolValue();
+
         // Logic to enable/disable different collision handling 
         enableCollisions                = par("enableCollisions").boolValue();
         enableCollisionOverlap          = par("enableCollisionOverlap").boolValue();
@@ -125,12 +128,12 @@ void CustomReceiver::initialize(int stage)
             }
         }
 
-        // TU (Treatment Unit) parameters
-        maxTUs              = par("maxTUs").intValue();
-        cn0ThresholdForTU   = par("cn0ThresholdForTU").doubleValue();
+        // PU (Treatment Unit) parameters
+        maxPUs              = par("maxPUs").intValue();
+        cn0ThresholdForPU   = par("cn0ThresholdForPU").doubleValue();
 
         // Initialize vector recorder for received power
-        activeTUsVector                             = new cOutVector("Active TUs");
+        activePUsVector                             = new cOutVector("Active PUs");
         receivedPowerVector                         = new cOutVector("Received Power (dBm)");
         receivedCN0Vector                           = new cOutVector("Received C/N0 (dB-Hz)");
         expectedCN0Vector                           = new cOutVector("Expected C/N0 (dB-Hz)");
@@ -149,26 +152,13 @@ void CustomReceiver::initialize(int stage)
 }
 
 
+
 void CustomReceiver::finish()
 {
     recordScalar("numCollisions", numCollisions);
     recordScalar("numCN0Failures", numCN0Failures);
-    recordScalar("numTURejections", numTURejections);
+    recordScalar("numPURejections", numPURejections);
     recordScalar("numCN0Rejections", numCN0Rejections);
-
-    // Clean up vector recorder
-    delete activeTUsVector;
-    delete receivedPowerVector;
-    delete receivedCN0Vector;
-    delete expectedCN0Vector;
-    delete relativeInterferenceVector;
-    delete positionWhenInterferenceIsComputedVector;
-    delete collisionEventVector;
-    delete receptionStartTimeVector;
-    delete normalizedLoadVector;
-    delete perFromLoadVector;
-    delete dopplerRateVector;
-    delete endDopplerVector;
 }
 
 
@@ -203,9 +193,9 @@ bool CustomReceiver::computeIsReceptionPossible(const IListening *listening, con
 
 bool CustomReceiver::computeIsReceptionAttempted(const IListening *listening, const IReception *reception, IRadioSignal::SignalPart part, const IInterference *interference) const
 {
-    // TU logic is only applied at the gateway (satellite)
+    // PU logic is only applied at the gateway (satellite)
     if (!iAmGateway) {
-        EV_INFO << "CustomReceiver::computeIsReceptionAttempted - Terminal, no TU limit." << endl;
+        EV_INFO << "CustomReceiver::computeIsReceptionAttempted - Terminal, no PU limit." << endl;
         return true;
     }
 
@@ -217,18 +207,18 @@ bool CustomReceiver::computeIsReceptionAttempted(const IListening *listening, co
 
     // --- C/N0 check ---
     double cn0_dB = computeCn0Value(listening, customReception);
-const_cast<CustomReception *>(customReception)->setCn0_dB(cn0_dB);
+    const_cast<CustomReception *>(customReception)->setCn0_dB(cn0_dB);
     
     EV_INFO << "CustomReceiver::computeIsReceptionAttempted - C/N0 = " << cn0_dB
-            << " dB-Hz, threshold = " << cn0ThresholdForTU << " dB-Hz" << endl;
+            << " dB-Hz, threshold = " << cn0ThresholdForPU << " dB-Hz" << endl;
 
-    if (cn0_dB < cn0ThresholdForTU) {
-        EV_INFO << "C/N0 below threshold, packet rejected (no TU allocated)." << endl;
+    if (cn0_dB < cn0ThresholdForPU) {
+        EV_INFO << "C/N0 below threshold, packet rejected (no PU allocated)." << endl;
         mutableThis->numCN0Rejections++;
         return false;
     }
 
-    // --- TU availability check ---
+    // --- PU availability check ---
     // Remove allocations that ended at or before the start of this reception,
     // so they do not count as concurrent.
     mutableThis->tuAllocations.erase(
@@ -246,19 +236,20 @@ const_cast<CustomReception *>(customReception)->setCn0_dB(cn0_dB);
             activeTUs++;
     }
 
-    EV_INFO << "Active TUs at t=" << startTime << ": " << activeTUs << " / " << maxTUs << endl;
-    activeTUsVector->record(activeTUs);
+    EV_INFO << "Active PUs at t=" << startTime << ": " << activeTUs << " / " << maxPUs << endl;
 
-    if (activeTUs >= maxTUs) {
-        EV_INFO << "All " << maxTUs << " TUs busy, packet rejected." << endl;
-        mutableThis->numTURejections++;
+    if (activeTUs >= maxPUs) {
+        EV_INFO << "All " << maxPUs << " TUs busy, packet rejected." << endl;
+        mutableThis->numPURejections++;
         return false;
     }
 
-    // Allocate a TU for this reception interval [startTime, endTime]
+    // Allocate a PU for this reception interval [startTime, endTime]
     mutableThis->tuAllocations.push_back({startTime, endTime});
-    EV_INFO << "TU allocated for [" << startTime << ", " << endTime
-            << "], now using " << (activeTUs + 1) << " / " << maxTUs << " TUs." << endl;
+    EV_INFO << "PU allocated for [" << startTime << ", " << endTime
+            << "], now using " << (activeTUs + 1) << " / " << maxPUs << " TUs." << endl;
+    activePUsVector->record(activeTUs + 1);
+    
     return true;
 }
 
@@ -310,7 +301,7 @@ const IReceptionDecision *CustomReceiver::computeReceptionDecision(const IListen
 
     // We do not use the isReceptionPossible and isReceptionAttempted logic in CustomRadio, 
     // as the reception is already filtered at the startReception and continueReception stages.  
-    // This is because we want to apply the TU and C/N0 checks at the start of reception, 
+    // This is because we want to apply the PU and C/N0 checks at the start of reception, 
     // and if they fail, we don't have to recompute the entire reception process at the continue and end stages.   
 
     return new ReceptionDecision(reception, part, true, true, true); 
@@ -383,42 +374,50 @@ bool CustomReceiver::computeIsReceptionSuccessful(const IListening *listening, c
     // Record start time of reception for validation
     receptionStartTimeVector->record(customReception->getStartTime().dbl());
 
-    // ---- Doppler rate computation ----
-    // 1) Doppler shift at the START of reception (already stored in the reception object)
-    const CustomTransmission *customTransmission = check_and_cast<const CustomTransmission *>(customReception->getTransmission());
-    Hz originalFreq       = customTransmission->getActualTransmissionFrequency();
-    Hz dopplerFreqAtStart = customReception->getDopplerShiftedFrequency();
-    double dopplerShift_start = dopplerFreqAtStart.get() - originalFreq.get(); // Hz
+    if (enableDoppler) {
+        // ---- Doppler rate computation ----
+        // 1) Doppler shift at the START of reception (already stored in the reception object)
+        const CustomTransmission *customTransmission = check_and_cast<const CustomTransmission *>(customReception->getTransmission());
+        Hz originalFreq       = customTransmission->getActualTransmissionFrequency();
+        Hz dopplerFreqAtStart = customReception->getDopplerShiftedFrequency();
+        double dopplerShift_start = dopplerFreqAtStart.get() - originalFreq.get(); // Hz
 
-    // 2) Doppler shift at the END of reception: call the analog model again (satellite has moved)
-    const IRadio         *receiverRadio  = listening->getReceiver();
-    const IRadioMedium   *radioMedium    = receiverRadio->getMedium();
-    const channel::CustomPHYAnalogModel *analogModel =
-        check_and_cast<const channel::CustomPHYAnalogModel *>(radioMedium->getAnalogModel());
-    Hz dopplerFreqAtEnd   = analogModel->computeDopplerFrequency(receiverRadio, customTransmission);
-    double dopplerShift_end = dopplerFreqAtEnd.get() - originalFreq.get(); // Hz
-    endDopplerVector->record(dopplerFreqAtEnd.get());
+        // 2) Doppler shift at the END of reception: call the analog model again (satellite has moved)
+        const IRadio         *receiverRadio  = listening->getReceiver();
+        const IRadioMedium   *radioMedium    = receiverRadio->getMedium();
+        const channel::CustomPHYAnalogModel *analogModel =
+            check_and_cast<const channel::CustomPHYAnalogModel *>(radioMedium->getAnalogModel());
+        Hz dopplerFreqAtEnd   = analogModel->computeDopplerFrequency(receiverRadio, customTransmission);
+        double dopplerShift_end = dopplerFreqAtEnd.get() - originalFreq.get(); // Hz
+        endDopplerVector->record(dopplerFreqAtEnd.get());
 
-    // 3) Doppler rate = Δ(Doppler shift) / packet duration  [Hz/s]
-    double packetDuration = (customReception->getEndTime() - customReception->getStartTime()).dbl();
-    double dopplerRate    = (packetDuration > 0.0) ? (dopplerShift_end - dopplerShift_start) / packetDuration : 0.0;
+        // 3) Doppler rate = Δ(Doppler shift) / packet duration  [Hz/s]
+        double packetDuration = (customReception->getEndTime() - customReception->getStartTime()).dbl();
+        double dopplerRate    = (packetDuration > 0.0) ? (dopplerShift_end - dopplerShift_start) / packetDuration : 0.0;
 
-    EV_INFO << "Doppler shift at start: " << dopplerShift_start / 1e3 << " kHz"
-            << ", at end: "  << dopplerShift_end   / 1e3 << " kHz"
-            << ", packet duration: " << packetDuration << " s"
-            << ", Doppler rate: " << dopplerRate << " Hz/s" << endl;
-    dopplerRateVector->record(dopplerRate);
-    // ---- End Doppler rate computation ----
+        EV_INFO << "Doppler shift at start: " << dopplerShift_start / 1e3 << " kHz"
+                << ", at end: "  << dopplerShift_end   / 1e3 << " kHz"
+                << ", packet duration: " << packetDuration << " s"
+                << ", Doppler rate: " << dopplerRate << " Hz/s" << endl;
+        dopplerRateVector->record(dopplerRate);
+        // ---- End Doppler rate computation ----
+    }
 
-    // Always recompute C/N0 at reception decision time.
-    double cn0_dB = computeCn0Value(listening, customReception);
-    const_cast<CustomReception *>(customReception)->setCn0_dB(cn0_dB);
-    EV_INFO << "Reception C/N0: " << cn0_dB << " dB" << endl;
+    // Take the C/N0 value computed at the start of reception (stored in the reception object)
+    double cn0_dB = customReception->getCn0_dB();
+    EV_INFO << "Reception C/N0: " << cn0_dB << " dB-HZ" << endl;
 
     int overlappingInterferers = countOverlappingInterferers(customReception, interference);
     int concurrentTransmissions = overlappingInterferers + 1; // include the current packet
     double normalizedLoad = concurrentTransmissionsToNormalizedLoad(concurrentTransmissions);
-    double perFromLoad = computePerFromLoadAndCn0(normalizedLoad, cn0_dB);
+
+    double perFromLoad = 0.0;
+    if (useLoadCn0PerCsv && !loadCn0PerMap.perGrid.empty()) {
+        perFromLoad = computePerFromLoadAndCn0(normalizedLoad, cn0_dB);
+    } else {
+        perFromLoad = computePerFromLoad(normalizedLoad);
+    }
+
     auto *mutableReception = const_cast<CustomReception *>(customReception);
     mutableReception->setInterferingPacketCount(overlappingInterferers);
     mutableReception->setNormalizedLoad(normalizedLoad);
@@ -429,21 +428,26 @@ bool CustomReceiver::computeIsReceptionSuccessful(const IListening *listening, c
     EV_INFO << "Interfering packets during reception: " << overlappingInterferers
             << ", concurrent transmissions: " << concurrentTransmissions
             << ", normalized load: " << normalizedLoad
-            << ", PER(load,C/N0): " << perFromLoad
+            << "," << (useLoadCn0PerCsv ? " PER(load,C/N0): " : " PER(load): ") << perFromLoad
             << " (mode=" << (useLoadCn0PerCsv ? "csv" : "average") << ")" << endl;
     
     // If collision handling is disabled, keep C/N0-only behavior.
     if (!enableCollisions) {
         expectedCN0Vector->record(cn0_dB);
         if (decideCN0Reception(cn0_dB)) {
-            W receivedPower = customReception->getPower();
-            double receivedPower_dBm = math::mW2dBmW(receivedPower.get() * 1000);
-            receivedPowerVector->record(receivedPower_dBm);
             return true;
         }
         return false;
     }        
-        
+    
+    // If collision overlap detection is enabled, check for temporal overlap with interferers        
+    if (enableCollisionOverlap && detectCollisionOverlap(customReception, interference)) {
+        const_cast<CustomReceiver *>(this)->emit(receptionCollisionSignal, true);
+        const_cast<CustomReceiver *>(this)->numCollisions++;
+        collisionEventVector->record(1);
+        return false;   
+    } 
+
     // Independent per-packet collision decision from PER(load,C/N0).
     // This does not propagate collision status to any concurrent packet.
     if (!ComputeSuccessUsingPerFromLoad(perFromLoad)) {
@@ -453,14 +457,10 @@ bool CustomReceiver::computeIsReceptionSuccessful(const IListening *listening, c
         return false;
     }
 
-    // If collision overlap detection is enabled, check for temporal overlap with interferers        
-    if (enableCollisionOverlap && detectCollisionOverlap(customReception, interference)) {
-        const_cast<CustomReceiver *>(this)->emit(receptionCollisionSignal, true);
-        const_cast<CustomReceiver *>(this)->numCollisions++;
-        collisionEventVector->record(1);
-        return false;   
-    } 
     collisionEventVector->record(0);
+    W receivedPower = customReception->getPower();
+    double receivedPower_dBm = math::mW2dBmW(receivedPower.get() * 1000);
+    receivedPowerVector->record(receivedPower_dBm);
     return true; // No collision detected, reception successful
 }
 
@@ -510,7 +510,8 @@ double CustomReceiver::computeNormalizedLoad(int msgPerSecond) const
     return msgPerSecond * infoBitPerFrame / rxBwHz;
 }
 
-double CustomReceiver::computePerFromNormalizedLoad(double normalizedLoad) const
+// If no load/CN0-to-PER map is provided, use a simple polynomial approximation to get PER from normalized load, independent of C/N0.
+double CustomReceiver::computePerFromLoad(double normalizedLoad) const
 {
     // Average PER(load) polynomial approximation (independent of C/N0).
     double x = normalizedLoad;
@@ -523,13 +524,12 @@ double CustomReceiver::computePerFromNormalizedLoad(double normalizedLoad) const
     return per;
 }
 
+// If a load/CN0-to-PER map is provided, use it to get a more accurate PER value based on both load and C/N0.
 double CustomReceiver::computePerFromLoadAndCn0(double normalizedLoad, double cn0_dB) const
 {
-    if (useLoadCn0PerCsv && !loadCn0PerMap.perGrid.empty()) {
-        return loadCn0PerMap.getPer(normalizedLoad, cn0_dB);
-    }
-    return computePerFromNormalizedLoad(normalizedLoad);
+    return loadCn0PerMap.getPer(normalizedLoad, cn0_dB);
 }
+
 
 bool CustomReceiver::ComputeSuccessUsingPerFromLoad(double perFromLoad) const
 {
@@ -568,7 +568,14 @@ double CustomReceiver::computeCn0Value(const IListening *listening, const Custom
     double noise = k * T_sys;
 
     double noiseAdjustment = 0; // Adjustment factor to match expected noise floor
-    double relativeInterference_dB = relativeMapI0.getValue(satelliteLonDeg, satelliteLatDeg);
+
+    double relativeInterference_dB = 0.0;
+    if (useInterferenceMap) {
+        double relativeInterference_dB = relativeMapI0.getValue(satelliteLonDeg, satelliteLatDeg);
+    }
+    else {
+        relativeInterference_dB = 0.0; // No interference map, so no adjustment
+    }
 
     EV_INFO << "Base Noise Power Spectral Density N0: " << math::fraction2dB(noise) << " dBW/Hz" << endl;
 

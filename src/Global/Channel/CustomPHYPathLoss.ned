@@ -27,7 +27,7 @@ import inet.physicallayer.wireless.common.pathloss.FreeSpacePathLoss;
 module CustomPHYPathLoss extends FreeSpacePathLoss
 {
     parameters:
-        // Polarization loss in dB (typically 3 dB for circular-linear mismatch)
+        // Polarization loss in dB 
         double polarizationLoss @unit(dB) = default(0dB);
         
         // Log-normal fading standard deviation in dB

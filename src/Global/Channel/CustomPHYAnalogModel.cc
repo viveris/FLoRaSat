@@ -44,6 +44,8 @@ void CustomPHYAnalogModel::initialize(int stage)
         rxAntennaGain_a = par("rxAntennaGain_a").doubleValue();
         rxAntennaGain_b = par("rxAntennaGain_b").doubleValue();
         rxAntennaGain_c = par("rxAntennaGain_c").doubleValue();
+        adjustment_dB = par("adjustment_dB").doubleValue();
+        txAntennaPatternAdjustement_dB = par("txAntennaPatternAdjustement_dB").doubleValue();
 
         enableDoppler   = par("enableDoppler").boolValue();
 
@@ -157,7 +159,6 @@ W CustomPHYAnalogModel::computeReceptionPower(const IRadio *receiverRadio, const
     const auto *customTransmitterAntenna = check_and_cast<const antenna::CustomAntenna *>(transmitterAntenna);
     double txAntennaGain = customTransmitterAntenna->computeGainFromAngles(theta_rad, phi_rad);
 
-
     // Compute path loss using medium's path loss model (includes FSPL + polarization + fading)
     double pathLoss = radioMedium->getPathLoss()->computePathLoss(propagationSpeed, centerFrequency, m(distance));
     
@@ -172,6 +173,10 @@ W CustomPHYAnalogModel::computeReceptionPower(const IRadio *receiverRadio, const
     double txPower_dBm = math::mW2dBmW(txPowerW * 1000.0);
     double pathLoss_dB = (pathLoss > 0.0) ? math::fraction2dB(pathLoss) : -INFINITY;
     double txAntennaGain_dB = (txAntennaGain > 0.0) ? math::fraction2dB(txAntennaGain) : -INFINITY;
+
+    // Remove the transmit power of the antenna pattern
+    txAntennaGain_dB  -= txAntennaPatternAdjustement_dB;
+
     
     EV_INFO << "Link budget calculation:" << endl;
     EV_INFO << "  Transmission Power: " << transmissionPower << " (" << txPower_dBm << " dBm)" << endl;
@@ -184,7 +189,6 @@ W CustomPHYAnalogModel::computeReceptionPower(const IRadio *receiverRadio, const
     double rxAntennaGain = math::dB2fraction(rxAntennaGain_dB);
 
     // Account for minor unmodeled effects
-    double adjustment_dB = 0.0;
     double adjustment = math::dB2fraction(adjustment_dB);
     
     // Compute received power: Pr = Pt * Gtx * Grx * pathLoss * obstacleLoss * adjustment

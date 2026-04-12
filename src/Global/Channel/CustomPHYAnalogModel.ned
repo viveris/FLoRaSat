@@ -31,6 +31,8 @@ module CustomPHYAnalogModel like IAnalogModel
         double rxAntennaGain_a;
         double rxAntennaGain_b;
         double rxAntennaGain_c;
+        double adjustment_dB;
+        double txAntennaPatternAdjustement_dB;
 
         // Enable/disable Doppler shift computation
         bool enableDoppler = default(true);

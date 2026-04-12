@@ -78,7 +78,7 @@ const ITransmission *CustomTransmitter::createTransmission(const IRadio *transmi
     const Coord endPosition = mobility->getCurrentPosition();
     const Quaternion startOrientation = mobility->getCurrentAngularPosition();
     const Quaternion endOrientation = mobility->getCurrentAngularPosition();
-    W transmissionPower = computeTransmissionPower(macFrame);
+    W transmissionPower = power;
 
     EV << "CustomTransmitter::createTransmission - Transmission Power: " << transmissionPower << endl;
 

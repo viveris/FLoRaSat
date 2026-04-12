@@ -194,12 +194,6 @@ void Ter_Phy_CustomRadio::handleUpperPacket(Packet *packet)
         return;
     }
 
-    // For custom radio, we don't need to add/modify preamble with LoRa parameters
-    // The CustomTransmitter will handle transmission details
-    
-    const auto signalPowerReq = packet->addTagIfAbsent<SignalPowerReq>();
-    signalPowerReq->setPower(mW(501.2)); // Default power
-
     if (transmissionTimer->isScheduled())
         throw cRuntimeError("Received frame from upper layer while already transmitting.");
 

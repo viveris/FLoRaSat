@@ -204,9 +204,9 @@ void Sta_Dlk_Statistics::finish() {
         }
 
         // Record the distribution of unique repetitions received per message
-        // for (const auto& pair : sharedFrameUniqueRepetitions) {
-        //     uniqueRepetitionsPerMessageVector->record((double)pair.second.size());
-        // }
+        for (const auto& pair : sharedFrameUniqueRepetitions) {
+            uniqueRepetitionsPerMessageVector->record((double)pair.second.size());
+        }
     }
     
     // Note: Vector cleanup is handled in destructor

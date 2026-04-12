@@ -38,9 +38,9 @@ void Sat_Mob_Orchestrator::initialize(int stage) {
     }
     // Schedule the first update after initialization.
     else if (stage == 2) {
-        if (updateTimer != nullptr && !updateTimer->isScheduled()) {
-            // Trigger an immediate update at t=0 as a normal event (after init).
-            scheduleClockEventAfter(0.0, updateTimer);
+        updatePositions();
+        if (updateIntervalParameter != nullptr && updateIntervalParameter->doubleValue() > 0) {
+            scheduleUpdate();
         }
     }
 }

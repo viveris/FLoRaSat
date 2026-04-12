@@ -2,6 +2,8 @@
 #define Ter_Dlk_KiWan_H
 
 #include <omnetpp.h>
+#include <vector>
+#include <deque>
 #include "Global/Base/_20_Data_Link/Base_MacProtocol.h"
 #include "Global/Messages/_20_Data_Link/KiWanMacFrame_m.h"
 #include "Nodes/_10_Terminal/_10_Physical/Ter_Phy_LoRaRadio.h"
@@ -23,6 +25,51 @@ namespace mac {
 class Ter_Dlk_KiWan : public Base_MacProtocol {
     public:
 
+        // Per-server state for concurrent transmissions
+        enum ServerState {
+            SERVER_FREE,        // No packet assigned
+            SERVER_SLOT_WAIT,   // Waiting for next slot time
+            SERVER_DETECTING,   // Performing satellite detection
+            SERVER_TRANSMITTING // Sending data
+        };
+
+        struct TxServer {
+            int serverIndex = 0;
+            ServerState state = SERVER_FREE;
+            Packet *frame = nullptr;
+
+            int repetitionsCompleted = 0;    // How many slots have been processed
+            simtime_t slotBaseTime = SimTime::ZERO; // Time of the first slot assigned to this server
+            int successfulDetections = 0;    // For localisation mode counting
+            bool forceStop = false;          // Stop after current slot (burst / max reached)
+            int currentPacketRepetition = 0; // Repetition counter for frame header
+
+            // Per-slot detection state
+            int currentDetectCount = 0;
+            int currentSyncCount = 0;
+            bool satelliteDetected = false;
+            bool pendingSatelliteInView = false;
+            bool pendingDetectionSuccess = false;
+            double pendingExtraListen = 0.0;
+            double pendingTotalListen = 0.0;
+            double pendingRandValue = 0.0;
+
+            // Per-slot tx state
+            int currentSlotTxCount = 0;
+            int currentSlotTxTarget = 0;
+            bool currentSlotUsesSatDetectPolicy = false;
+
+            // Self-messages for this server
+            cMessage *eventSlotStart = nullptr;
+            cMessage *eventStartDetection = nullptr;
+            cMessage *eventDetectionPeriod = nullptr;
+            cMessage *eventDetectionBatchEnd = nullptr;
+            cMessage *eventDetectionListenEnd = nullptr;
+            cMessage *eventTransmitData = nullptr;
+
+            bool isFree() const { return state == SERVER_FREE; }
+        };
+
         virtual ~Ter_Dlk_KiWan();
         virtual void initialize(int stage) override;
         virtual void finish() override;
@@ -32,127 +79,127 @@ class Ter_Dlk_KiWan : public Base_MacProtocol {
         virtual void handleLowerMessage(cMessage *msg) override;
         virtual void sendDown(cMessage *msg) override;
         MacAddress getAddress() override;
-    
+
     protected:
-        enum Ter_Dlk_KiWanState {
-            KIWAN_IDLE,         // Default idle state
-            KIWAN_DETECT,       // Satellite detection phase
-            KIWAN_TRANSMIT,     // Sending data
-        };
-        Ter_Dlk_KiWanState currentState = KIWAN_IDLE;
-
-        // FSM Events
-        cMessage *eventScheduleTransmission = new cMessage("Schedule_Transmission");
-        cMessage *eventTransmitData = new cMessage("Transmit_Data");
-        cMessage *eventTransmitWindowEnd = new cMessage("TransmitWindowEnd");
-        cMessage *eventStartTransmission = new cMessage("StartTransmission");
-        cMessage *eventStartDetection = new cMessage("Start_Detection");
-        cMessage *eventDetectionPeriod = new cMessage("Detection_Period");
-        cMessage *eventDetectionBatchEnd = new cMessage("Detection_Batch_End");
-        cMessage *eventDetectionListenEnd = new cMessage("Detection_Listen_End");
-
-        // LoRa parameters
-        int LoRaSF;
-        int LoRaCR;
-        double LoRaTP;
-        double LoRaCF;
-        int LoRaBW;
-
         // Mac parameters
-        double ttwDuration;     // Duration of transmission window
-        double ttwIdle;         // Idle time between transmission windows
-        double ttxStart_min;    // Minimum time to start transmission in a transmission window
-        double ttxStart_max;    // Maximum time to start transmission in a transmission window
-        double ttxIdle_min;     // Minimum idle time between transmissions
-        double ttxIdle_max;     // Maximum idle time between transmissions
+        double ttwDuration;      // Total window duration per packet (e.g. 5400s = 1.5h)
+        int Ntx;                 // Number of repetition slots per packet
+        int numConcurrentTx;     // Number of concurrent "servers"
+        double ttxStart_min;     // Min random delay before tx in a slot
+        double ttxStart_max;     // Max random delay before tx in a slot
+        double ttxIdle_min;      // Min idle between tx within a slot (multi-tx)
+        double ttxIdle_max;      // Max idle between tx within a slot (multi-tx)
 
-        int Ntw;                // Number of transmission windows
-        int Ntx;                // Number of transmissions per window
-        
         // Satellite detection parameters
-        bool enableSatDetect;   // Enable satellite detection mechanism
-        double tsdStart_min;    // Minimum time before first detection period
-        double tsdStart_max;    // Maximum time before first detection period
-        int Ndetect;            // Number of detection batches
-        int NsdSync;            // Number of detection periods per batch
-        double tsyncIdle;       // Idle time between detection periods in a batch
-        double tsdIdle;         // Idle time between detection batches
-        double satelliteDetectionProbability; // Probability of detecting satellite when in view
-        double minimumElevation; // Minimum elevation angle for satellite detection
+        bool enableSatDetect;
+        bool satDetectConfigured;
+        double tsdStart_min;
+        double tsdStart_max;
+        int Ndetect;
+        int NsdSync;
+        double tsyncIdle;
+        double tsdIdle;
+        double satelliteDetectionProbability;
+        double minimumElevation;
 
         // Satellite detection listen timings
-        double detectInitialListen;      // Initial listen duration
-        double detectSuccessExtraMin;    // Min extra listen when detected
-        double detectSuccessExtraMax;    // Max extra listen when detected
-        double detectMissExtra;          // Extra listen when miss in view
+        double detectInitialListen;
+        double detectSuccessExtraMin;
+        double detectSuccessExtraMax;
+        double detectMissExtra;
 
         // Satellite detection transmission policy
-        bool neededLocalisation;         // true: spread tx over successful detection windows, false: burst after first detection
-        int satDetectMaxSuccessfulWindows;      // Max windows with successful detection that can transmit
-        int satDetectTxPerSuccessfulWindow;     // Number of tx for each successful window in localisation mode
-        int satDetectBurstTxCount;              // Number of tx sent in burst mode (no localisation)
-        double satDetectBurstTxIdleMin;         // Min idle between burst tx (no localisation)
-        double satDetectBurstTxIdleMax;         // Max idle between burst tx (no localisation)
-        bool satDetectCloseWindowAfterWindowTxDone; // Close current window immediately once planned tx are sent
+        bool neededLocalisation;
+        int satDetectMaxSuccessfulWindows;
+        int satDetectTxPerSuccessfulWindow;
+        int satDetectBurstTxCount;
+        double satDetectBurstTxIdleMin;
+        double satDetectBurstTxIdleMax;
+        bool satDetectCloseWindowAfterWindowTxDone;
+
+        // Fallback policy for automatic sat-detect to blind mode switching
+        bool enableSatDetectFallback;
+        int fallbackWindowSize;
+        double fallbackTargetRatio;
+        double fallbackDisableMarginPercent;
+        double fallbackEnableMarginPercent;
+
+        // Exponential backoff policy for sat-detect retries
+        int fallbackBackoffMaxLevel;
+        int fallbackBackoffFailuresToIncrease;
+        int fallbackBackoffBaseWaitSlots;
 
         MacAddress address;
-
 
         inet::physicallayer::IRadio *radio = nullptr;
         IRadio::TransmissionState transmissionState = IRadio::TRANSMISSION_STATE_UNDEFINED;
 
-        // Essential helpers
-        virtual void sendData();
-        virtual void scheduleTransmission();
-        virtual void startTransmissionWindow();
-        virtual void startTransmissionsInWindow();
-        virtual void handleTransmitWindowEnd();
-        virtual void checkForWaitingData();
-        
-        // Satellite detection helpers
-        virtual void startDetection();
-        virtual void startDetectionBatch();
-        virtual void performDetection();
-        virtual void handleDetectionListenEnd();
-        virtual void handleDetectionBatchEnd();
+        // Computed timing
+        double slotDuration;     // ttwDuration / Ntx
+        double serverOffset;     // slotDuration / numConcurrentTx
+
+        // Grid timing
+        simtime_t gridBaseTime;  // Base time for the slot grid
+        int activeServerCount;   // Number of servers with assigned packets
+
+        // Server array
+        std::vector<TxServer> servers;
+
+        // Deferred queue processing
+        cMessage *eventScheduleTransmission = new cMessage("Schedule_Transmission");
+
+        // Server management
+        virtual void tryAssignQueuedPackets();
+        virtual void assignPacketToServer(TxServer &server, Packet *pkt);
+        virtual void finishServer(TxServer &server);
+        virtual simtime_t computeNextSlotTime(TxServer &server);
+        virtual void scheduleNextSlot(TxServer &server);
+
+        // Slot handling
+        virtual void handleSlotStart(TxServer &server);
+
+        // Transmission
+        virtual void startTransmissionsInSlot(TxServer &server, bool useSatDetectPolicy);
+        virtual void sendDataForServer(TxServer &server);
+
+        // Satellite detection
+        virtual void startDetectionForServer(TxServer &server);
+        virtual void startDetectionBatchForServer(TxServer &server);
+        virtual void performDetectionForServer(TxServer &server);
+        virtual void handleDetectionListenEndForServer(TxServer &server);
+        virtual void handleDetectionBatchEndForServer(TxServer &server);
         virtual bool isSatelliteInView();
+        virtual bool runFallbackProbeAttempt(bool& probeAttempted);
+        virtual void updateSatDetectFallback(bool detectionSuccess);
+        virtual bool shouldRunSatDetectAttempt();
+        virtual int computeFallbackBackoffWaitSlots() const;
+        virtual void updateSatDetectBackoff(bool detectionSuccess);
 
         virtual Packet *encapsulate(Packet *msg);
 
         virtual void receiveSignal(cComponent *source, simsignal_t signalID, intval_t value, cObject *details) override;
 
-    private: 
-        static int globalPacketID;  // Shared packet ID for all nodes
-        int currentTwCount;         // Current transmission window count
-        int currentTxCount;         // Current transmission count in the window
-        double ttxStart;            // Time to start transmission
-        double ttxIdle;             // Idle time between transmissions
-        simtime_t windowStartTime;  // Start time of current transmission window
-        
-        // Detection state
-        int currentDetectCount;     // Current detection batch count
-        int currentSyncCount;       // Current detection period count in batch
-        bool satelliteDetected;     // Flag indicating if satellite was detected
-        int successfulDetectWindowsCount = 0; // Successful detection windows that transmitted for current packet
-        int currentWindowTxTarget = 0; // Number of tx to send in current window
-        bool forceStopWindowsAfterCurrentWindow = false; // End remaining windows after current one
-        int currentPacketRepetition = 0; // Repetition index for current packet
-        bool pendingSatelliteInView = false;
-        bool pendingDetectionSuccess = false;
-        double pendingExtraListen = 0.0;
-        double pendingTotalListen = 0.0;
-        double pendingRandValue = 0.0;
-
-        bool debugOutput = false;           // Debug output flag
+    private:
+        static int globalPacketID;
 
         // Statistics
-        int numTransmissions = 0;   // Count of repetitions sent
-        int numMessagesSent = 0; // Count of messages sent
-        int numDetectionAttempts = 0; // Count of detection attempts
-        int numSuccessfulDetections = 0; // Count of successful detections
-        
+        int numTransmissions = 0;
+        int numMessagesSent = 0;
+        int numDetectionAttempts = 0;
+        int numSuccessfulDetections = 0;
+        int numFallbackDisableSwitches = 0;
+        int numFallbackEnableSwitches = 0;
 
-}; // namespace mac
+        std::deque<bool> fallbackRecentDetectionResults;
+        int fallbackRecentSuccessCount = 0;
 
-}
+        int fallbackBackoffLevel = 0;
+        int fallbackBackoffWaitSlotsRemaining = 0;
+        int fallbackBackoffConsecutiveFailures = 0;
+        int maxFallbackBackoffLevelReached = 0;
+
+}; // class Ter_Dlk_KiWan
+
+} // namespace mac
+
 #endif

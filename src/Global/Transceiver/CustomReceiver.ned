@@ -34,6 +34,9 @@ module CustomReceiver like IReceiver
         bool enableCollisionOverlap = default(false);       // If true, the receiver considers temporal overlap of receptions for collision detection
         double minCollisionOverlap @unit(s) = default(0s);  // Minimum temporal overlap to count as a collision
 
+        bool enableDoppler = default(false);                 // If true, the receiver accounts for Doppler shift in C/N0 calculations and reception decisions
+        bool useInterferenceMap = default(true);          // If true, the receiver uses a relative interference map to adjust noise floor based on satellite position
+        
         // normalizedLoad() parameters
         double normalizedLoad_txBwHz;
         double normalizedLoad_maxDoppShiftHz;
@@ -55,7 +58,7 @@ module CustomReceiver like IReceiver
         
         string relativeInterferenceMapFile = default(""); // Path to relative interference map CSV file
 
-        // Treatment Unit (TU) parameters (gateway only)
-        int maxTUs;                  // Maximum number of simultaneous processing slots
-        double cn0ThresholdForTU;  // Minimum C/N0 (dB-Hz) required to attempt reception
+        // Treatment Unit (PU) parameters (gateway only)
+        int maxPUs;                  // Maximum number of simultaneous processing slots
+        double cn0ThresholdForPU;  // Minimum C/N0 (dB-Hz) required to attempt reception
 }

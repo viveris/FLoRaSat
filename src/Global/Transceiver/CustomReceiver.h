@@ -60,6 +60,9 @@ private:
     bool enableCollisionOverlap;
     int satIndex;
 
+    bool enableDoppler;
+    bool useInterferenceMap;
+    
     // normalizedLoad() parameters
     double normalizedLoad_txBwHz;
     double normalizedLoad_maxDoppShiftHz;
@@ -88,18 +91,18 @@ private:
     std::string loadCn0PerMapFile;
 
     
-    // TU (Treatment Unit) parameters
-    int maxTUs;
-    double cn0ThresholdForTU;
+    // PU (Treatment Unit) parameters
+    int maxPUs;
+    double cn0ThresholdForPU;
     mutable std::vector<std::pair<simtime_t, simtime_t>> tuAllocations;
 
     // Statistics
     long numCollisions;
     long numCN0Failures;
-    long numTURejections;
+    long numPURejections;
     long numCN0Rejections;
 
-    cOutVector *activeTUsVector;
+    cOutVector *activePUsVector;
     cOutVector *receivedPowerVector;
     cOutVector *receivedCN0Vector;
     cOutVector *expectedCN0Vector;
@@ -116,7 +119,7 @@ private:
     int countOverlappingInterferers(const CustomReception *customReception, const IInterference *interference) const;
     double concurrentTransmissionsToNormalizedLoad(int concurrentTransmissions) const;
     double computeNormalizedLoad(int msgPerSecond) const;
-    double computePerFromNormalizedLoad(double normalizedLoad) const;
+    double computePerFromLoad(double normalizedLoad) const;
     double computePerFromLoadAndCn0(double normalizedLoad, double cn0_dB) const;
     bool ComputeSuccessUsingPerFromLoad(double perFromLoad) const;
     double computeCn0Value(const IListening *listening, const CustomReception *customReception) const;

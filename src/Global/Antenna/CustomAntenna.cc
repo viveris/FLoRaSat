@@ -115,9 +115,6 @@ double CustomAntenna::AntennaGain::computeGain(const Quaternion& direction) cons
     if (debug) {
         std::cout << "CustomAntenna::AntennaGain::computeGain - Retrieved gain from pattern: " << gain_dBi << " dBi" << std::endl;
     }
-    
-    // Subtract 27 dBm transmission power that was included in the CSV antenna gain values
-    gain_dBi -= 27.0;
 
     if (debug) {
         std::cout << "CustomAntenna::AntennaGain::computeGain - Adjusted gain after subtracting transmission power: " << gain_dBi << " dBi" << std::endl;
@@ -161,9 +158,6 @@ double CustomAntenna::AntennaGain::computeGainFromAngles(double theta_rad, doubl
         std::cout << "CustomAntenna::AntennaGain::computeGainFromAngles - Pattern gain: "
                   << gain_dBi << " dBi" << std::endl;
     }
-
-    // Subtract 27 dBm transmission power that was included in the CSV antenna gain values
-    gain_dBi -= 27.0;
 
     // Convert dBi to linear
     return math::dB2fraction(gain_dBi);

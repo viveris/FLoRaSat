@@ -11,9 +11,9 @@
 #include "inet/linklayer/common/MacAddress_m.h"
 #include "inet/physicallayer/wireless/common/base/packetlevel/PhysicalLayerDefs.h"
 
-#include <iostream>
 #include <cmath>
 #include <algorithm>
+#include <limits>
 
 #include "Ter_Dlk_KiWan.h"
 #include "Global/Messages/_20_Data_Link/KiWanMacFrame_m.h"
@@ -26,31 +26,45 @@
 
 namespace mac {
 
+namespace {
+constexpr int KIWAN_LORA_SF = 10;
+constexpr double KIWAN_LORA_TP = 25.0;
+constexpr double KIWAN_LORA_CF_HZ = 868000000.0;
+constexpr int KIWAN_LORA_BW_HZ = 125000;
+constexpr int KIWAN_LORA_CR = 1;
+}
+
 Define_Module(Ter_Dlk_KiWan);
 
 // Initialize the static global packet ID
 int Ter_Dlk_KiWan::globalPacketID = 0;
 
+// ==========================================================================
+// Lifecycle
+// ==========================================================================
+
 Ter_Dlk_KiWan::~Ter_Dlk_KiWan() {
-    cancelAndDelete(eventTransmitData);
     cancelAndDelete(eventScheduleTransmission);
-    cancelAndDelete(eventTransmitWindowEnd);
-    cancelAndDelete(eventStartTransmission);
-    cancelAndDelete(eventStartDetection);
-    cancelAndDelete(eventDetectionPeriod);
-    cancelAndDelete(eventDetectionBatchEnd);
-    cancelAndDelete(eventDetectionListenEnd);
+    for (auto &srv : servers) {
+        cancelAndDelete(srv.eventSlotStart);
+        cancelAndDelete(srv.eventStartDetection);
+        cancelAndDelete(srv.eventDetectionPeriod);
+        cancelAndDelete(srv.eventDetectionBatchEnd);
+        cancelAndDelete(srv.eventDetectionListenEnd);
+        cancelAndDelete(srv.eventTransmitData);
+        delete srv.frame;
+        srv.frame = nullptr;
+    }
 }
 
 void Ter_Dlk_KiWan::initialize(int stage) {
     Base_MacProtocol::initialize(stage);
-    
+
     if (stage == INITSTAGE_LOCAL) {
         cModule *phy = getParentModule()->getParentModule()->getSubmodule("phy");
         if (!phy)
             throw cRuntimeError("PHY module not found! Expected submodule named 'phy'");
 
-        // Get the radio inside PHY
         cModule *radioModule = phy->getSubmodule("radio");
         if (!radioModule)
             throw cRuntimeError("Radio submodule not found inside PHY!");
@@ -69,81 +83,103 @@ void Ter_Dlk_KiWan::initialize(int stage) {
         */
 
 
-        // LoRa parameters
-        LoRaSF = par("LoRaSF");
-        LoRaTP = par("LoRaTP");
-        LoRaCF = par("LoRaCF");
-        LoRaBW = par("LoRaBW");
-        LoRaCR = par("LoRaCR");
-
-        // Mac parameters
+        // ---- Mac parameters ----
         ttwDuration = par("ttwDuration");
-        ttwIdle = par("ttwIdle");
+        Ntx         = par("Ntx");
+        numConcurrentTx = par("numConcurrentTx");
         ttxStart_min = par("ttxStart_min");
         ttxStart_max = par("ttxStart_max");
-        ttxIdle_min = par("ttxIdle_min");
-        ttxIdle_max = par("ttxIdle_max");
+        ttxIdle_min  = par("ttxIdle_min");
+        ttxIdle_max  = par("ttxIdle_max");
 
-        Ntw = par("Ntw");
-        Ntx = par("Ntx");
-        
-        // Satellite detection parameters
-        enableSatDetect = par("enableSatDetect");
-        tsdStart_min = par("tsdStart_min");
-        tsdStart_max = par("tsdStart_max");
-        Ndetect = par("Ndetect");
-        NsdSync = par("NsdSync");
-        tsyncIdle = par("tsyncIdle");
-        tsdIdle = par("tsdIdle");
+        // ---- Satellite detection parameters ----
+        satDetectConfigured = par("enableSatDetect");
+        enableSatDetect = satDetectConfigured;
+        tsdStart_min    = par("tsdStart_min");
+        tsdStart_max    = par("tsdStart_max");
+        Ndetect         = par("Ndetect");
+        NsdSync         = par("NsdSync");
+        tsyncIdle       = par("tsyncIdle");
+        tsdIdle         = par("tsdIdle");
         satelliteDetectionProbability = par("satelliteDetectionProbability");
         minimumElevation = par("minimumElevation");
 
-        detectInitialListen = par("detectInitialListen");
-        detectSuccessExtraMin = par("detectSuccessExtraMin");
-        detectSuccessExtraMax = par("detectSuccessExtraMax");
-        detectMissExtra = par("detectMissExtra");
+        // Listen durations for satellite detection
+        detectInitialListen     = par("detectInitialListen");
+        detectSuccessExtraMin   = par("detectSuccessExtraMin");
+        detectSuccessExtraMax   = par("detectSuccessExtraMax");
+        detectMissExtra         = par("detectMissExtra");
 
-        neededLocalisation = par("neededLocalisation");
-        satDetectMaxSuccessfulWindows = par("satDetectMaxSuccessfulWindows");
-        satDetectTxPerSuccessfulWindow = par("satDetectTxPerSuccessfulWindow");
-        satDetectBurstTxCount = par("satDetectBurstTxCount");
-        satDetectBurstTxIdleMin = par("satDetectBurstTxIdleMin");
-        satDetectBurstTxIdleMax = par("satDetectBurstTxIdleMax");
-        satDetectCloseWindowAfterWindowTxDone = par("satDetectCloseWindowAfterWindowTxDone");
+        // Localisation / burst mode parameters
+        neededLocalisation                      = par("neededLocalisation");
+        satDetectMaxSuccessfulWindows           = par("satDetectMaxSuccessfulWindows");
+        satDetectTxPerSuccessfulWindow          = par("satDetectTxPerSuccessfulWindow");
+        satDetectBurstTxCount                   = par("satDetectBurstTxCount");
+        satDetectBurstTxIdleMin                 = par("satDetectBurstTxIdleMin");
+        satDetectBurstTxIdleMax                 = par("satDetectBurstTxIdleMax");
+        satDetectCloseWindowAfterWindowTxDone   = par("satDetectCloseWindowAfterWindowTxDone");
 
-        currentTwCount = 0;
-        currentTxCount = 0;
-        currentWindowTxTarget = Ntx;
-        successfulDetectWindowsCount = 0;
-        forceStopWindowsAfterCurrentWindow = false;
-        currentPacketRepetition = 0;
-        ttxStart = 0;
-        ttxIdle = 0;
-        windowStartTime = 0;
-        
-        // Initialize detection state
-        currentDetectCount = 0;
-        currentSyncCount = 0;
-        satelliteDetected = false;
-        
-        // Initialize counters for statistics
-        numTransmissions = 0; // Counter for repetitions sent
-        numMessagesSent = 0; // Counter for messages sent
-        numDetectionAttempts = 0; // Counter for detection attempts
-        numSuccessfulDetections = 0; // Counter for successful detections
+        // ---- Sat-detect fallback policy ----
+        enableSatDetectFallback          = par("enableSatDetectFallback");
+        fallbackWindowSize               = std::max(1, (int)par("fallbackWindowSize"));
+        fallbackTargetRatio              = par("fallbackTargetRatio");
+        fallbackDisableMarginPercent     = par("fallbackDisableMarginPercent");
+        fallbackEnableMarginPercent      = par("fallbackEnableMarginPercent");
+        fallbackBackoffMaxLevel          = std::max(0, (int)par("fallbackBackoffMaxLevel"));
+        fallbackBackoffFailuresToIncrease = std::max(1, (int)par("fallbackBackoffFailuresToIncrease"));
+        fallbackBackoffBaseWaitSlots     = std::max(0, (int)par("fallbackBackoffBaseWaitSlots"));
+        fallbackTargetRatio              = std::min(1.0, std::max(0.0, fallbackTargetRatio));
+        fallbackDisableMarginPercent     = std::max(0.0, fallbackDisableMarginPercent);
+        fallbackRecentSuccessCount       = 0;
+        fallbackRecentDetectionResults.clear();
+        fallbackBackoffLevel             = 0;
+        fallbackBackoffWaitSlotsRemaining = 0;
+        fallbackBackoffConsecutiveFailures = 0;
+        maxFallbackBackoffLevelReached   = 0;
 
+        // ---- Computed timing ----
+        slotDuration  = ttwDuration / Ntx;
+        serverOffset  = slotDuration / numConcurrentTx;
+
+        // ---- Grid state ----
+        gridBaseTime     = SimTime::ZERO;
+        activeServerCount = 0;
+
+        // ---- Create per-server state and self-messages ----
+        servers.resize(numConcurrentTx);
+        for (int i = 0; i < numConcurrentTx; i++) {
+            auto &srv = servers[i];
+            srv.serverIndex = i;
+            srv.state       = SERVER_FREE;
+            srv.frame       = nullptr;
+
+            std::string suffix = std::to_string(i);
+            srv.eventSlotStart          = new cMessage(("SlotStart_" + suffix).c_str());
+            srv.eventStartDetection     = new cMessage(("StartDetection_" + suffix).c_str());
+            srv.eventDetectionPeriod    = new cMessage(("DetectionPeriod_" + suffix).c_str());
+            srv.eventDetectionBatchEnd  = new cMessage(("DetectionBatchEnd_" + suffix).c_str());
+            srv.eventDetectionListenEnd = new cMessage(("DetectionListenEnd_" + suffix).c_str());
+            srv.eventTransmitData       = new cMessage(("TransmitData_" + suffix).c_str());
+        }
+
+        // ---- Statistics ----
+        numTransmissions     = 0;
+        numMessagesSent      = 0;
+        numDetectionAttempts = 0;
+        numSuccessfulDetections = 0;
+        numFallbackDisableSwitches = 0;
+        numFallbackEnableSwitches = 0;
+
+        // ---- MAC address ----
         const char *addressString = par("address");
         if (!strcmp(addressString, "auto")) {
-            address = MacAddress::generateAutoAddress(); // assign automatic address
-            par("address").setStringValue(address.str().c_str()); // change module parameter from "auto" to concrete address
-        }
-        else {
+            address = MacAddress::generateAutoAddress();
+            par("address").setStringValue(address.str().c_str());
+        } else {
             address.setAddress(addressString);
         }
 
         txQueue = check_and_cast<queueing::IPacketQueue *>(getSubmodule("queue"));
-        
-        currentState = KIWAN_IDLE;
     }
     else if (stage == INITSTAGE_LINK_LAYER) {
         this->radio->setRadioMode(IRadio::RADIO_MODE_SLEEP);
@@ -151,636 +187,624 @@ void Ter_Dlk_KiWan::initialize(int stage) {
 }
 
 void Ter_Dlk_KiWan::finish() {
-    recordScalar("transmittedRepetitions", this->numTransmissions);
-    recordScalar("transmittedMessages", this->numMessagesSent);
-    recordScalar("detectionAttempts", this->numDetectionAttempts);
-    recordScalar("successfulDetections", this->numSuccessfulDetections);
+    recordScalar("transmittedRepetitions", numTransmissions);
+    recordScalar("transmittedMessages",    numMessagesSent);
+    recordScalar("detectionAttempts",      numDetectionAttempts);
+    recordScalar("successfulDetections",   numSuccessfulDetections);
+    recordScalar("fallbackDisableSwitches", numFallbackDisableSwitches);
+    recordScalar("fallbackEnableSwitches",  numFallbackEnableSwitches);
+    recordScalar("fallbackBackoffLevelFinal", fallbackBackoffLevel);
+    recordScalar("fallbackBackoffLevelMax", maxFallbackBackoffLevelReached);
 }
 
+// ==========================================================================
+// Message routing
+// ==========================================================================
+
 void Ter_Dlk_KiWan::handleSelfMessage(cMessage *msg) {
-    // Handle EndDetectionPeriod message
-    if (strcmp(msg->getName(), "EndDetectionPeriod") == 0) {
-        this->radio->setRadioMode(IRadio::RADIO_MODE_SLEEP);
-        delete msg;
+    // Route to the owning server by matching message pointers
+    for (auto &srv : servers) {
+        if (msg == srv.eventSlotStart)          { handleSlotStart(srv);                  return; }
+        if (msg == srv.eventStartDetection)     { startDetectionBatchForServer(srv);     return; }
+        if (msg == srv.eventDetectionPeriod)    { performDetectionForServer(srv);        return; }
+        if (msg == srv.eventDetectionListenEnd) { handleDetectionListenEndForServer(srv);return; }
+        if (msg == srv.eventDetectionBatchEnd)  { handleDetectionBatchEndForServer(srv); return; }
+        if (msg == srv.eventTransmitData)       { sendDataForServer(srv);                return; }
+    }
+
+    if (msg == eventScheduleTransmission) {
+        tryAssignQueuedPackets();
         return;
     }
 
-    if (debugOutput) {
-        std::cout << "Node " << address << " at time " << simTime() << ": handling self message: " << msg->getName() << endl;
-        std::cout << "Current State: " << currentState << endl;
-    }
-    
-    // Handle eventStartTransmission in any state - it's the periodic window trigger
-    if (msg == this->eventStartTransmission) {
-        startTransmissionWindow();
-        return;
-    }
-    
-    // Handle eventTransmitWindowEnd in any state - ensures cleanup happens even if
-    // detection failed and state returned to IDLE before the window end fired
-    if (msg == this->eventTransmitWindowEnd) {
-        handleTransmitWindowEnd();
-        return;
-    }
-    
-    switch(currentState) {
-        case KIWAN_IDLE:
-            if (msg == this->eventScheduleTransmission) {
-                scheduleTransmission();
-            }
-            break;
-        
-        case KIWAN_DETECT:
-            if (msg == this->eventStartDetection) {
-                startDetectionBatch();
-            }
-            else if (msg == this->eventDetectionPeriod) {
-                performDetection();
-            }
-            else if (msg == this->eventDetectionListenEnd) {
-                handleDetectionListenEnd();
-            }
-            else if (msg == this->eventDetectionBatchEnd) {
-                handleDetectionBatchEnd();
-            }
-            break;
-            
-        case KIWAN_TRANSMIT:
-            if (msg == this->eventTransmitData) {
-                sendData();
-            }
-            break;
-    }
+    EV_WARN << "Unknown self-message: " << msg->getName() << endl;
+    delete msg;
 }
 
 void Ter_Dlk_KiWan::handleUpperMessage(cMessage *msg) {
     auto pkt = check_and_cast<Packet *>(msg);
     pkt->addTagIfAbsent<PacketProtocolTag>()->setProtocol(&Protocol::apskPhy);
-    
     auto pktEncap = encapsulate(pkt);
+    txQueue->enqueuePacket(pktEncap);
 
-    this->txQueue->enqueuePacket(pktEncap);
-    
-    // If idle, start transmission procedure immediately
-    if (currentState == KIWAN_IDLE) {
-        if (debugOutput) {
-            std::cout << "Node " << address << " at time " << simTime() << ": received data while idle, starting transmission immediately" << endl;
-        }
-        scheduleTransmission();
+    EV << "Node " << address << " at time " << simTime()
+       << ": received packet from upper layer, queue size=" << txQueue->getNumPackets() << endl;
+
+    // Defer queue processing so packets arriving at the same simulation
+    // instant as a just-finished transmission cannot start immediately.
+    if (!eventScheduleTransmission->isScheduled()) {
+        scheduleAt(simTime() + 1.0, eventScheduleTransmission);
     }
 }
-
 
 void Ter_Dlk_KiWan::handleLowerMessage(cMessage *msg) {
-    // for the moment, no messages from satellite
+    // No downlink messages expected for now
 }
 
-void Ter_Dlk_KiWan::scheduleTransmission() {
-    // If a transmission is already in progress (currentTxFrame exists or window events are scheduled),
-    // do nothing - the new packet will be handled after the current transmission completes
-    if (currentTxFrame != nullptr || eventStartTransmission->isScheduled()) {
-        if (debugOutput) {
-            std::cout << "Node " << address << " at time " << simTime() 
-                    << ": transmission already in progress, new packet will wait in queue" << endl;
+// ==========================================================================
+// Server management
+// ==========================================================================
+
+void Ter_Dlk_KiWan::tryAssignQueuedPackets() {
+    while (txQueue->getNumPackets() > 0) {
+        // Find first free server
+        TxServer *freeServer = nullptr;
+        for (auto &srv : servers) {
+            if (srv.isFree()) {
+                freeServer = &srv;
+                break;
+            }
         }
+        if (!freeServer) break; // All servers busy, packets stay queued
+
+        auto pkt = check_and_cast<Packet *>(txQueue->dequeuePacket());
+        assignPacketToServer(*freeServer, pkt);
+    }
+}
+
+void Ter_Dlk_KiWan::assignPacketToServer(TxServer &server, Packet *pkt) {
+    server.frame  = pkt;
+    server.state  = SERVER_SLOT_WAIT;
+    server.repetitionsCompleted   = 0;
+    server.successfulDetections   = 0;
+    server.forceStop              = false;
+    server.currentPacketRepetition = 0;
+    server.currentSlotTxCount     = 0;
+    server.currentSlotTxTarget    = 0;
+
+    // Reset detection state
+    server.currentDetectCount = 0;
+    server.currentSyncCount   = 0;
+    server.satelliteDetected  = false;
+
+    activeServerCount++;
+    numMessagesSent++;
+
+    // Reset the slot grid when this is the first active server
+    if (activeServerCount == 1) {
+        gridBaseTime = simTime();
+    }
+
+    // Compute and schedule the first slot
+    simtime_t firstSlot = computeNextSlotTime(server);
+    server.slotBaseTime = firstSlot;
+
+    EV << "Node " << address << " at time " << simTime()
+       << ": assigned packet to server " << server.serverIndex
+       << ", first slot at " << firstSlot
+       << " (slotDuration=" << slotDuration << "s, serverOffset=" << serverOffset << "s)" << endl;
+
+    scheduleAt(firstSlot, server.eventSlotStart);
+}
+
+void Ter_Dlk_KiWan::finishServer(TxServer &server) {
+    cancelEvent(server.eventSlotStart);
+    cancelEvent(server.eventStartDetection);
+    cancelEvent(server.eventDetectionPeriod);
+    cancelEvent(server.eventDetectionBatchEnd);
+    cancelEvent(server.eventDetectionListenEnd);
+    cancelEvent(server.eventTransmitData);
+
+    EV << "Node " << address << " at time " << simTime()
+       << ": server " << server.serverIndex << " finished"
+       << " (repetitions=" << server.repetitionsCompleted
+       << ", successfulDetections=" << server.successfulDetections << ")" << endl;
+
+    delete server.frame;
+    server.frame = nullptr;
+    server.state = SERVER_FREE;
+    activeServerCount--;
+
+    // Defer reassignment by one second so a newly assigned packet
+    // cannot start in the same simulation instant as the last transmission.
+    if (!eventScheduleTransmission->isScheduled()) {
+        scheduleAt(simTime() + 1.0, eventScheduleTransmission);
+    }
+}
+
+simtime_t Ter_Dlk_KiWan::computeNextSlotTime(TxServer &server) {
+    simtime_t baseForServer = gridBaseTime + server.serverIndex * serverOffset;
+    if (simTime() <= baseForServer)
+        return baseForServer;
+
+    // Find the smallest k such that baseForServer + k * slotDuration >= simTime()
+    double elapsed = (simTime() - baseForServer).dbl();
+    int k = (int)std::ceil(elapsed / slotDuration);
+    return baseForServer + k * slotDuration;
+}
+
+void Ter_Dlk_KiWan::scheduleNextSlot(TxServer &server) {
+    if (server.repetitionsCompleted >= Ntx || server.forceStop) {
+        finishServer(server);
         return;
     }
-    
-    if (this->txQueue->getNumPackets() > 0) {
-        // Start transmission procedure - windows are managed from IDLE state
-        if (debugOutput) {
-            std::cout << "Node " << address << " at time " << simTime() << ": starting transmission procedure with " << Ntw << " windows" << endl;
-        }
-        // Stay in IDLE state - window management happens here
-        this->currentState = KIWAN_IDLE;
-        currentTwCount = 0;
-        successfulDetectWindowsCount = 0;
-        forceStopWindowsAfterCurrentWindow = false;
-        currentPacketRepetition = 0;
-        currentWindowTxTarget = Ntx;
-        
-        // Get the packet to transmit from the queue
-        this->popTxQueue();
-        
-        // Schedule the first transmission window immediately
-        EV << "before first scheduleAt"<<endl;
-        scheduleAt(simTime(), this->eventStartTransmission);
-    } else {
-        // No data to send, remain idle
-        this->currentState = KIWAN_IDLE;
-        if (debugOutput) {
-            std::cout << "Node " << address << " at time " << simTime() << ": has no data to send, waiting for new data" << endl;
-        }
-    }
+
+    // Schedule next slot relative to the first slot assigned to this server
+    simtime_t nextSlot = server.slotBaseTime + server.repetitionsCompleted * slotDuration;
+
+    EV << "Node " << address << " at time " << simTime()
+       << ": server " << server.serverIndex << " next slot at " << nextSlot
+       << " (repetition " << server.repetitionsCompleted << "/" << Ntx << ")" << endl;
+
+    scheduleAt(nextSlot, server.eventSlotStart);
 }
 
-void Ter_Dlk_KiWan::startTransmissionWindow() {
-    // This is called from IDLE state to start a new transmission window
-    // A transmission window contains: satellite detection (if enabled) + data transmission
-    // Windows are periodic: each window starts at a fixed interval (ttwDuration + ttwIdle) from the previous
-    
-    // Cancel any pending events from previous window
-    cancelEvent(this->eventTransmitWindowEnd);
-    cancelEvent(this->eventTransmitData);
-    cancelEvent(this->eventStartDetection);
-    cancelEvent(this->eventDetectionPeriod);
-    cancelEvent(this->eventDetectionBatchEnd);
-    cancelEvent(this->eventDetectionListenEnd);
-    
-    if (currentTwCount < Ntw) {
-        // Check if we have a frame to transmit
-        if (!currentTxFrame) {
-            if (debugOutput) {
-                std::cout << "Node " << address << " at time " << simTime() << ": has no current frame, ending transmission procedure" << endl;
-            }
-            currentState = KIWAN_IDLE;
-            checkForWaitingData();
-            return;
-        }
-        
-        // Count the message as sent at the beginning of the first transmission window
-        if (currentTwCount == 0) {
-            numMessagesSent++;
-        }
-        
-        currentTwCount++;
-        
-        // Record window start time for periodic scheduling
-        windowStartTime = simTime();
-        
-        if (debugOutput) {
-            std::cout << "Node " << address << " at time " << simTime() << ": starting transmission window #" << currentTwCount << " of " << Ntw << endl;
-        }
-        
-        // Schedule the next transmission window at fixed interval from this window's start
-        // This makes windows periodic regardless of what happens during the window
-        if (currentTwCount < Ntw) {
-            simtime_t nextWindowTime = windowStartTime + ttwDuration + ttwIdle;
-            if (debugOutput) {
-                std::cout << "Node " << address << " at time " << simTime() << ": scheduling next window #" << (currentTwCount + 1) 
-                        << " at time " << nextWindowTime << " (period = " << (ttwDuration + ttwIdle) << "s)" << endl;
-            }
-            scheduleAt(nextWindowTime, this->eventStartTransmission);
-        }
-        
-        // Schedule the end of this transmission window (for cleanup)
-        scheduleAt(windowStartTime + ttwDuration, this->eventTransmitWindowEnd);
-        
-        // Reset transmission counter for this window
-        currentTxCount = 0;
-        
-        // Check if satellite detection is enabled for this window
-        if (enableSatDetect) {
-            // Start satellite detection phase for this window
-            if (debugOutput) {
-                std::cout << "Node " << address << " at time " << simTime() << ": starting satellite detection for window #" << currentTwCount << endl;
-            }
-            startDetection();
-        } else {
-            // Skip detection, go directly to transmissions in this window
-            if (debugOutput) {
-                std::cout << "Node " << address << " at time " << simTime() << ": starting transmissions in window #" << currentTwCount << " (no detection)" << endl;
-            }
-            currentState = KIWAN_TRANSMIT;
-            startTransmissionsInWindow();
-        }
-    } else {
-        // All transmission windows completed - delete the frame
-        this->deleteCurrentTxFrame();
-        
-        // Check if more data is waiting
-        checkForWaitingData();
-    }
-}
+// ==========================================================================
+// Slot handling
+// ==========================================================================
 
-void Ter_Dlk_KiWan::handleTransmitWindowEnd() {
-    if (debugOutput) {
-        std::cout << "Node " << address << " at time " << simTime() << ": transmission window #" << currentTwCount << " ended (ttwDuration reached)" << endl;
-    }
-    
-    // Cancel any pending transmission events for this window
-    cancelEvent(this->eventTransmitData);
+void Ter_Dlk_KiWan::handleSlotStart(TxServer &server) {
+    server.repetitionsCompleted++;
 
-    if (forceStopWindowsAfterCurrentWindow) {
-        if (eventStartTransmission->isScheduled()) {
-            cancelEvent(this->eventStartTransmission);
-        }
-        currentTwCount = Ntw;
-        forceStopWindowsAfterCurrentWindow = false;
-    }
-    
-    // Return to IDLE state
-    currentState = KIWAN_IDLE;
-    
-    // If this was the last window, do cleanup and check for more data
-    // (next window is not scheduled for the last window)
-    if (currentTwCount >= Ntw) {
-        if (debugOutput) {
-            std::cout << "Node " << address << " at time " << simTime() << ": all " << Ntw << " transmission windows completed" << endl;
-        }
-        this->deleteCurrentTxFrame();
-        checkForWaitingData();
-    }
-    // Otherwise, next window is already scheduled from startTransmissionWindow
-}
+    EV << "Node " << address << " at time " << simTime()
+       << ": server " << server.serverIndex
+       << " slot #" << server.repetitionsCompleted << "/" << Ntx << " started" << endl;
 
-void Ter_Dlk_KiWan::startTransmissionsInWindow() {
-    // This is called after detection succeeds or when detection is disabled
-    // We are now in KIWAN_TRANSMIT state
-    // Note: Window end (eventTransmitWindowEnd) is already scheduled from startTransmissionWindow
-    
-    // Reset transmission counter for this window
-    currentTxCount = 0;
+    // While fallback keeps sat-detect disabled, run a light probe attempt so
+    // the rolling window can recover and re-enable sat-detect when conditions improve.
+    if (!enableSatDetect && satDetectConfigured && enableSatDetectFallback) {
+        bool probeAttempted = false;
+        bool probeSuccess = runFallbackProbeAttempt(probeAttempted);
+        if (probeAttempted)
+            updateSatDetectFallback(probeSuccess);
+    }
 
     if (enableSatDetect) {
+        server.state = SERVER_DETECTING;
+        startDetectionForServer(server);
+    } else {
+        server.state = SERVER_TRANSMITTING;
+        startTransmissionsInSlot(server, false);
+    }
+}
+
+// ==========================================================================
+// Transmission within a slot
+// ==========================================================================
+
+void Ter_Dlk_KiWan::startTransmissionsInSlot(TxServer &server, bool useSatDetectPolicy) {
+    server.currentSlotTxCount = 0;
+    server.currentSlotUsesSatDetectPolicy = useSatDetectPolicy;
+
+    if (server.currentSlotUsesSatDetectPolicy) {
         if (neededLocalisation) {
-            if (successfulDetectWindowsCount >= satDetectMaxSuccessfulWindows) {
-                if (debugOutput) {
-                    std::cout << "Node " << address << " at time " << simTime()
-                              << ": localisation target already reached (" << successfulDetectWindowsCount
-                              << "), skipping remaining windows" << endl;
-                }
-                forceStopWindowsAfterCurrentWindow = true;
-                if (satDetectCloseWindowAfterWindowTxDone) {
-                    cancelEvent(this->eventTransmitWindowEnd);
-                    scheduleAt(simTime(), this->eventTransmitWindowEnd);
-                }
+            // Localisation mode: check if we already reached the target
+            if (server.successfulDetections > satDetectMaxSuccessfulWindows) {
+                EV << "Node " << address << " at time " << simTime()
+                   << ": server " << server.serverIndex
+                   << " localisation target already reached ("
+                   << server.successfulDetections << "), stopping" << endl;
+                server.forceStop = true;
+                server.state = SERVER_SLOT_WAIT;
+                scheduleNextSlot(server); // will call finishServer
                 return;
             }
 
-            currentWindowTxTarget = std::max(1, satDetectTxPerSuccessfulWindow);
-            successfulDetectWindowsCount++;
-            if (successfulDetectWindowsCount >= satDetectMaxSuccessfulWindows) {
-                forceStopWindowsAfterCurrentWindow = true;
+            server.currentSlotTxTarget = std::max(1, satDetectTxPerSuccessfulWindow);
+            server.successfulDetections++;
+
+            if (server.successfulDetections >= satDetectMaxSuccessfulWindows) {
+                server.forceStop = true;
             }
         } else {
-            currentWindowTxTarget = std::max(1, satDetectBurstTxCount);
-            forceStopWindowsAfterCurrentWindow = true;
+            // Burst mode: send burst then stop all remaining slots
+            server.currentSlotTxTarget = std::max(1, satDetectBurstTxCount);
+            server.forceStop = true;
         }
     } else {
-        currentWindowTxTarget = Ntx;
-    }
-    
-    // Schedule the first transmission after ttxStart delay randomly within ttxStart_min and ttxStart_max
-    ttxStart = uniform(ttxStart_min, ttxStart_max);
-    if (debugOutput) {
-        std::cout << "Node " << address << " at time " << simTime() << ": scheduling first transmission in window #" << currentTwCount 
-                << " after " << ttxStart << " seconds (target tx in window=" << currentWindowTxTarget << ")" << endl;
+        // No detection: one tx per slot
+        server.currentSlotTxTarget = 1;
     }
 
-    scheduleAt(simTime() + ttxStart, this->eventTransmitData);
+    // Random delay before first transmission in the slot
+    double txStartDelay = uniform(ttxStart_min, ttxStart_max);
+
+    EV << "Node " << address << " at time " << simTime()
+       << ": server " << server.serverIndex
+       << " scheduling tx in slot (target=" << server.currentSlotTxTarget
+       << ", delay=" << txStartDelay << "s)" << endl;
+
+    scheduleAt(simTime() + txStartDelay, server.eventTransmitData);
 }
 
-void Ter_Dlk_KiWan::checkForWaitingData() {
-    this->currentState = KIWAN_IDLE;
-    if (this->txQueue->getNumPackets() > 0) {
-        // More data waiting, start a new transmission procedure
-        if (debugOutput) {
-            std::cout << "Node " << address << " at time " << simTime() << ": has more data waiting after transmission, starting new procedure" << endl;
-        }
-        currentTwCount = 0;
-        scheduleAt(simTime(), this->eventScheduleTransmission);
-    } else {
-        if (debugOutput) {
-            std::cout << "Node " << address << " at time " << simTime() << ": has no more data, returning to IDLE" << endl;
-        }
-    }
-}
-
-void Ter_Dlk_KiWan::sendData() {
-    if (currentTxCount < currentWindowTxTarget) {
-        if (debugOutput) {
-            std::cout << "Node " << address << " at time " << simTime() << ": sending transmission #" << (currentTxCount + 1) 
-                    << " in window #" << currentTwCount << endl;
-        }
-        
-        this->radio->setRadioMode(IRadio::RADIO_MODE_TRANSMITTER);
-
-        // Create a new packet for this transmission instead of duplicating
-        // to avoid INET packet chunk representation issues
-        auto frameCopy = new Packet(currentTxFrame->getName());
-        
-        // Get the original frame to copy its data
-        const auto& origFrame = currentTxFrame->peekAtFront<KiWanFrame>();
-        auto newFrame = makeShared<KiWanFrame>(*origFrame);
-        
-        // Update the transmission-specific fields
-        int repetitionNumber = currentPacketRepetition + 1;
-        newFrame->setRepetition(repetitionNumber);
-        newFrame->setSentAt(simTime().dbl());
-        
-        // Insert the frame
-        frameCopy->insertAtFront(newFrame);
-        
-        // Copy the payload (everything after the frame)
-        auto payloadLength = currentTxFrame->getDataLength() - origFrame->getChunkLength();
-        if (payloadLength > b(0)) {
-            auto payload = currentTxFrame->peekDataAt(origFrame->getChunkLength(), payloadLength);
-            frameCopy->insertAtBack(payload);
-        }
-        
-        // Copy tags from original packet
-        frameCopy->copyTags(*currentTxFrame);
-
-        if (debugOutput) {
-            std::cout << "Node " << address << " at time " << simTime()
-                      << ": sending frame with ID: " << newFrame->getId() << endl;
-        }
-
-        EV << "Ter_Dlk_KiWan::sendData" <<endl;
-
-        EV << "newFrame->getRepetition(): " << newFrame->getRepetition() <<endl;
-        EV << "newFrame->getId(): " << newFrame->getId()<< endl;
-
-        auto sequence   = dynamicPtrCast<const SequenceChunk>(frameCopy->peekData());
-        int index = 0;
-        for (const auto& chunk : sequence->getChunks()) {
-            EV << "Chunk #" << index << ": " << chunk->getChunkType()
-                    << " - length: " << chunk->getChunkLength() << endl;
-            chunk->printToStream(EV, cLog::logLevel, 0);
-            EV << "\n -"<<endl;
-            index = index +1;
-        }
-        EV << "-------"<<endl;
-
-        sendDown(frameCopy);
-
-        this->numTransmissions++;
-        
-        // Increment transmission counter
-        currentTxCount++;
-        currentPacketRepetition++;
-        
-        // Schedule next transmission if not at limit
-        if (currentTxCount < currentWindowTxTarget) {
-            // Schedule next transmission after ttxIdle delay randomly
-            if (enableSatDetect && !neededLocalisation) {
-                ttxIdle = uniform(satDetectBurstTxIdleMin, satDetectBurstTxIdleMax);
-            } else {
-                ttxIdle = uniform(ttxIdle_min, ttxIdle_max);
-            }
-            if (debugOutput) {
-                std::cout << "Node " << address << " at time " << simTime() << ": scheduling next transmission in window #" << currentTwCount 
-                        << " after " << ttxIdle << " seconds" << endl;
-            }
-            scheduleAt(simTime() + ttxIdle, this->eventTransmitData);
-        } else if (satDetectCloseWindowAfterWindowTxDone && forceStopWindowsAfterCurrentWindow) {
-            // We already completed the transmission objective for this packet/window policy,
-            // no need to wait until nominal ttwDuration.
-            cancelEvent(this->eventTransmitWindowEnd);
-            scheduleAt(simTime(), this->eventTransmitWindowEnd);
-        }
-    }
-}
-
-void Ter_Dlk_KiWan::sendDown(cMessage *message)
-{
-    // Send down to physical layer through the standard lowerLayerOut gate
-    send(message, "lowerLayerOut");
-}
-
-
-Packet *Ter_Dlk_KiWan::encapsulate(Packet *msg) {
-    auto frame = makeShared<KiWanFrame>();
-    frame->setKind(UL_DATA);
-    frame->setId(globalPacketID); // Use the shared global packet ID
-    frame->setReceiverAddress(MacAddress::BROADCAST_ADDRESS);
-    frame->setTransmitterAddress(this->getAddress());
-    frame->setLoRaSF(LoRaSF);
-    frame->setLoRaTP(LoRaTP);
-    frame->setLoRaCR(LoRaCR);
-    frame->setLoRaBW(inet::units::values::Hz(LoRaBW));
-    frame->setLoRaCF(inet::units::values::Hz(LoRaCF));
-    frame->setSrcId(this->getId());
-
-    frame->setQueuedAt(simTime().dbl());
-
-    frame->setChunkLength(b(128));    
-    msg->insertAtFront(frame);
-
-    globalPacketID++; // Increment the global packet ID
-    return msg;
-}
-
-void Ter_Dlk_KiWan::receiveSignal(cComponent *source, simsignal_t signalID, intval_t value, cObject *details)
-{
-    Enter_Method_Silent();
-    if (signalID == IRadio::transmissionStateChangedSignal) {
-        IRadio::TransmissionState newRadioTransmissionState = (IRadio::TransmissionState)value;
-        if (transmissionState == IRadio::TRANSMISSION_STATE_TRANSMITTING && newRadioTransmissionState == IRadio::TRANSMISSION_STATE_IDLE) {
-            this->radio->setRadioMode(IRadio::RADIO_MODE_SLEEP);
-        }
-        transmissionState = newRadioTransmissionState;
-    }
-}
-
-void Ter_Dlk_KiWan::startDetection() {
-    currentState = KIWAN_DETECT;
-    currentDetectCount = 0;
-    satelliteDetected = false;
-    
-    // Schedule first detection batch after random delay
-    double tsdStart = uniform(tsdStart_min, tsdStart_max);
-    if (debugOutput) {
-        std::cout << "Node " << address << " at time " << simTime() << ": scheduling first detection batch after " << tsdStart << " seconds" << endl;
-    }
-    scheduleAt(simTime() + tsdStart, this->eventStartDetection);
-}
-
-void Ter_Dlk_KiWan::startDetectionBatch() {
-    if (currentDetectCount < Ndetect && !satelliteDetected) {
-        if (debugOutput) {
-            std::cout << "Node " << address << " at time " << simTime() << ": starting detection batch #" << (currentDetectCount + 1) << " of " << Ndetect << endl;
-        }
-        
-        currentSyncCount = 0;
-        currentDetectCount++;
-        
-        // Schedule first detection period in this batch
-        scheduleAt(simTime(), this->eventDetectionPeriod);
-    } else {
-        // Detection complete - only proceed if satellite was detected
-        if (satelliteDetected) {
-            if (debugOutput) {
-                std::cout << "Node " << address << " at time " << simTime() << ": satellite detected, starting transmissions in window #" << currentTwCount << endl;
-            }
-            currentState = KIWAN_TRANSMIT;
-            startTransmissionsInWindow();
-        } else {
-            // All detection batches completed without detection - skip this transmission window
-            if (debugOutput) {
-                std::cout << "Node " << address << " at time " << simTime() << ": all detection batches completed without detection, skipping transmission window #" << currentTwCount << endl;
-            }
-            // Return to IDLE - next window is already scheduled from startTransmissionWindow
-            currentState = KIWAN_IDLE;
-        }
-    }
-}
-
-void Ter_Dlk_KiWan::performDetection() {
-    if (currentSyncCount < NsdSync && !satelliteDetected) {
-        numDetectionAttempts++;
-        
-        if (debugOutput) {
-            std::cout << "Node " << address << " at time " << simTime() << ": performing detection #" << (currentSyncCount + 1) 
-                    << " in batch #" << currentDetectCount << endl;
-        }
-        
-        // Set radio to receiver mode for detection
-        this->radio->setRadioMode(IRadio::RADIO_MODE_RECEIVER);
-        
-        // Check if satellite is in view
-        bool satelliteInView = isSatelliteInView();
-
-        const double initialListen = detectInitialListen;
-        const double successExtraMin = detectSuccessExtraMin;
-        const double successExtraMax = detectSuccessExtraMax;
-        const double missExtra = detectMissExtra;
-
-        pendingSatelliteInView = satelliteInView;
-        pendingDetectionSuccess = false;
-        pendingExtraListen = 0.0;
-        pendingTotalListen = initialListen;
-        pendingRandValue = 0.0;
-
-        if (satelliteInView) {
-            // Probabilistic detection after initial listen
-            double randValue = uniform(0.0, 1.0);
-            pendingRandValue = randValue;
-            if (randValue < satelliteDetectionProbability) {
-                pendingDetectionSuccess = true;
-                pendingExtraListen = uniform(successExtraMin, successExtraMax);
-            } else {
-                pendingExtraListen = missExtra;
-            }
-            pendingTotalListen = initialListen + pendingExtraListen;
-        }
-
-        if (debugOutput) {
-            std::cout << "Node " << address << " at time " << simTime() << ": detection listen for "
-                      << pendingTotalListen << " seconds (satelliteInView=" << pendingSatelliteInView
-                      << ", rand=" << pendingRandValue << ", success=" << pendingDetectionSuccess << ")" << endl;
-        }
-
-        currentSyncCount++;
-
-        // Schedule end of listening for this detection period
-        scheduleAt(simTime() + pendingTotalListen, this->eventDetectionListenEnd);
-    }
-}
-
-void Ter_Dlk_KiWan::handleDetectionListenEnd() {
-    // End of listening period for this detection attempt
-    this->radio->setRadioMode(IRadio::RADIO_MODE_SLEEP);
-
-    if (pendingSatelliteInView && pendingDetectionSuccess) {
-        satelliteDetected = true;
-        numSuccessfulDetections++;
-
-        if (debugOutput) {
-            std::cout << "Node " << address << " at time " << simTime() << ": satellite DETECTED (prob: "
-                      << satelliteDetectionProbability << ", rand: " << pendingRandValue << ")" << endl;
-        }
-
-        // Cancel any pending detection events
-        cancelEvent(this->eventDetectionPeriod);
-        cancelEvent(this->eventDetectionBatchEnd);
-
-        currentState = KIWAN_TRANSMIT;
-        startTransmissionsInWindow();
+void Ter_Dlk_KiWan::sendDataForServer(TxServer &server) {
+    if (server.currentSlotTxCount >= server.currentSlotTxTarget) {
+        // All transmissions in this slot done
+        server.state = SERVER_SLOT_WAIT;
+        scheduleNextSlot(server);
         return;
     }
 
-    if (pendingSatelliteInView && !pendingDetectionSuccess && debugOutput) {
-        std::cout << "Node " << address << " at time " << simTime() << ": satellite in view but not detected (prob: "
-                  << satelliteDetectionProbability << ", rand: " << pendingRandValue << ")" << endl;
-    }
-    if (!pendingSatelliteInView && debugOutput) {
-        std::cout << "Node " << address << " at time " << simTime() << ": no satellite in view (elevation < "
-                  << minimumElevation << " deg)" << endl;
-    }
+    EV << "Node " << address << " at time " << simTime()
+       << ": server " << server.serverIndex
+       << " sending tx #" << (server.currentSlotTxCount + 1)
+       << "/" << server.currentSlotTxTarget
+       << " in slot #" << server.repetitionsCompleted << endl;
 
-    // Schedule next detection period or end batch
-    if (currentSyncCount < NsdSync) {
-        scheduleAt(simTime() + tsyncIdle, this->eventDetectionPeriod);
+    this->radio->setRadioMode(IRadio::RADIO_MODE_TRANSMITTER);
+
+    // Build a fresh packet copy for this transmission
+    auto frameCopy = new Packet(server.frame->getName());
+    const auto& origFrame = server.frame->peekAtFront<KiWanFrame>();
+    auto newFrame = makeShared<KiWanFrame>(*origFrame);
+
+    server.currentPacketRepetition++;
+    newFrame->setRepetition(server.currentPacketRepetition);
+    newFrame->setSentAt(simTime().dbl());
+
+    frameCopy->insertAtFront(newFrame);
+
+    // Copy payload (everything after the MAC header)
+    auto payloadLength = server.frame->getDataLength() - origFrame->getChunkLength();
+    if (payloadLength > b(0)) {
+        auto payload = server.frame->peekDataAt(origFrame->getChunkLength(), payloadLength);
+        frameCopy->insertAtBack(payload);
+    }
+    frameCopy->copyTags(*server.frame);
+
+    EV << "Ter_Dlk_KiWan::sendDataForServer server=" << server.serverIndex
+       << " id=" << newFrame->getId() << " rep=" << newFrame->getRepetition() << endl;
+
+    sendDown(frameCopy);
+
+    numTransmissions++;
+    server.currentSlotTxCount++;
+
+    // Schedule next tx in this slot, or finish slot
+    if (server.currentSlotTxCount < server.currentSlotTxTarget) {
+        double txIdleDelay;
+        if (server.currentSlotUsesSatDetectPolicy && !neededLocalisation) {
+            txIdleDelay = uniform(satDetectBurstTxIdleMin, satDetectBurstTxIdleMax);
+        } else {
+            txIdleDelay = uniform(ttxIdle_min, ttxIdle_max);
+        }
+        scheduleAt(simTime() + txIdleDelay, server.eventTransmitData);
     } else {
-        handleDetectionBatchEnd();
+        // Slot tx complete
+        server.state = SERVER_SLOT_WAIT;
+        scheduleNextSlot(server);
     }
 }
 
-void Ter_Dlk_KiWan::handleDetectionBatchEnd() {
-    if (debugOutput) {
-        std::cout << "Node " << address << " at time " << simTime() << ": detection batch #" << currentDetectCount << " completed" << endl;
+// ==========================================================================
+// Satellite detection (per server)
+// ==========================================================================
+
+void Ter_Dlk_KiWan::startDetectionForServer(TxServer &server) {
+    if (!shouldRunSatDetectAttempt()) {
+        EV << "Node " << address << " at time " << simTime()
+           << ": server " << server.serverIndex
+           << " sat-detect backoff active (level=" << fallbackBackoffLevel
+           << "), skipping sat-detect in this slot" << endl;
+        server.state = SERVER_TRANSMITTING;
+        startTransmissionsInSlot(server, false);
+        return;
     }
-    
-    // Turn off radio
+
+    server.currentDetectCount = 0;
+    server.satelliteDetected  = false;
+
+    double tsdStart = uniform(tsdStart_min, tsdStart_max);
+    EV << "Node " << address << " at time " << simTime()
+       << ": server " << server.serverIndex
+       << " scheduling first detection batch after " << tsdStart << "s" << endl;
+    scheduleAt(simTime() + tsdStart, server.eventStartDetection);
+}
+
+void Ter_Dlk_KiWan::startDetectionBatchForServer(TxServer &server) {
+    if (server.currentDetectCount < Ndetect && !server.satelliteDetected) {
+        EV << "Node " << address << " at time " << simTime()
+           << ": server " << server.serverIndex
+           << " starting detection batch #" << (server.currentDetectCount + 1)
+           << "/" << Ndetect << endl;
+        server.currentSyncCount = 0;
+        server.currentDetectCount++;
+        scheduleAt(simTime(), server.eventDetectionPeriod);
+    } else {
+        if (server.satelliteDetected) {
+            server.state = SERVER_TRANSMITTING;
+            startTransmissionsInSlot(server, true);
+        } else {
+            // All batches exhausted without detection — skip this slot
+            EV << "Node " << address << " at time " << simTime()
+               << ": server " << server.serverIndex
+               << " all detection batches failed, skipping slot" << endl;
+            server.state = SERVER_SLOT_WAIT;
+            scheduleNextSlot(server);
+        }
+    }
+}
+
+void Ter_Dlk_KiWan::performDetectionForServer(TxServer &server) {
+    if (server.currentSyncCount >= NsdSync || server.satelliteDetected)
+        return;
+
+    numDetectionAttempts++;
+
+    EV << "Node " << address << " at time " << simTime()
+       << ": server " << server.serverIndex
+       << " detection #" << (server.currentSyncCount + 1)
+       << " in batch #" << server.currentDetectCount << endl;
+
+    this->radio->setRadioMode(IRadio::RADIO_MODE_RECEIVER);
+
+    bool satelliteInView = isSatelliteInView();
+
+    server.pendingSatelliteInView   = satelliteInView;
+    server.pendingDetectionSuccess  = false;
+    server.pendingExtraListen       = 0.0;
+    server.pendingTotalListen       = detectInitialListen;
+    server.pendingRandValue         = 0.0;
+
+    if (satelliteInView) {
+        double randValue = uniform(0.0, 1.0);
+        server.pendingRandValue = randValue;
+        if (randValue < satelliteDetectionProbability) {
+            server.pendingDetectionSuccess = true;
+            server.pendingExtraListen = uniform(detectSuccessExtraMin, detectSuccessExtraMax);
+        } else {
+            server.pendingExtraListen = detectMissExtra;
+        }
+        server.pendingTotalListen = detectInitialListen + server.pendingExtraListen;
+    } else {
+        server.pendingTotalListen = detectInitialListen + detectMissExtra;
+    }
+
+    EV << "Node " << address << " at time " << simTime()
+       << ": server " << server.serverIndex
+       << " listen for " << server.pendingTotalListen << "s"
+       << " (inView=" << server.pendingSatelliteInView
+       << ", rand=" << server.pendingRandValue
+       << ", success=" << server.pendingDetectionSuccess << ")" << endl;
+
+    server.currentSyncCount++;
+    scheduleAt(simTime() + server.pendingTotalListen, server.eventDetectionListenEnd);
+}
+
+void Ter_Dlk_KiWan::handleDetectionListenEndForServer(TxServer &server) {
     this->radio->setRadioMode(IRadio::RADIO_MODE_SLEEP);
-    
-    if (satelliteDetected) {
-        // Satellite was detected, proceed to transmissions in current window
-        if (debugOutput) {
-            std::cout << "Node " << address << " at time " << simTime() << ": satellite detected, starting transmissions in window #" << currentTwCount << endl;
-        }
-        currentState = KIWAN_TRANSMIT;
-        startTransmissionsInWindow();
-    } else if (currentDetectCount < Ndetect) {
-        // Schedule next detection batch (stay in DETECT state)
-        scheduleAt(simTime() + tsdIdle, this->eventStartDetection);
+
+    const bool detectionSuccess = server.pendingSatelliteInView && server.pendingDetectionSuccess;
+    updateSatDetectBackoff(detectionSuccess);
+    updateSatDetectFallback(detectionSuccess);
+
+    if (detectionSuccess) {
+        server.satelliteDetected = true;
+        numSuccessfulDetections++;
+
+        EV << "Node " << address << " at time " << simTime()
+           << ": server " << server.serverIndex << " satellite DETECTED" << endl;
+
+        cancelEvent(server.eventDetectionPeriod);
+        cancelEvent(server.eventDetectionBatchEnd);
+
+        server.state = SERVER_TRANSMITTING;
+        startTransmissionsInSlot(server, true);
+        return;
+    }
+
+    if (server.pendingSatelliteInView) {
+        EV << "Node " << address << " at time " << simTime()
+           << ": server " << server.serverIndex
+           << " satellite in view but not detected (prob=" << satelliteDetectionProbability
+           << ", rand=" << server.pendingRandValue << ")" << endl;
     } else {
-        // All detection batches completed without detection - skip this transmission window
-        if (debugOutput) {
-            std::cout << "Node " << address << " at time " << simTime() << ": all detection batches completed without detection, skipping transmission window #" << currentTwCount << endl;
-        }
-        // Return to IDLE - next window is already scheduled from startTransmissionWindow
-        currentState = KIWAN_IDLE;
+        EV << "Node " << address << " at time " << simTime()
+           << ": server " << server.serverIndex
+           << " no satellite in view (elev < " << minimumElevation << " deg)" << endl;
+    }
+
+    // Schedule next detection period in this batch, or end batch
+    if (server.currentSyncCount < NsdSync) {
+        scheduleAt(simTime() + tsyncIdle, server.eventDetectionPeriod);
+    } else {
+        handleDetectionBatchEndForServer(server);
     }
 }
+
+bool Ter_Dlk_KiWan::runFallbackProbeAttempt(bool& probeAttempted)
+{
+    probeAttempted = false;
+
+    if (!shouldRunSatDetectAttempt())
+        return false;
+
+    probeAttempted = true;
+    numDetectionAttempts++;
+    bool satelliteInView = isSatelliteInView();
+    if (!satelliteInView) {
+        updateSatDetectBackoff(false);
+        return false;
+    }
+
+    double randValue = uniform(0.0, 1.0);
+    bool detected = randValue < satelliteDetectionProbability;
+    updateSatDetectBackoff(detected);
+    return detected;
+}
+
+bool Ter_Dlk_KiWan::shouldRunSatDetectAttempt()
+{
+    if (!enableSatDetectFallback || !satDetectConfigured)
+        return true;
+
+    if (fallbackBackoffWaitSlotsRemaining > 0) {
+        fallbackBackoffWaitSlotsRemaining--;
+        return false;
+    }
+
+    return true;
+}
+
+int Ter_Dlk_KiWan::computeFallbackBackoffWaitSlots() const
+{
+    if (fallbackBackoffBaseWaitSlots <= 0 || fallbackBackoffLevel <= 0)
+        return 0;
+
+    int clampedLevel = std::min(fallbackBackoffLevel, 30);
+    long long factor = (1LL << clampedLevel) - 1LL;
+    long long slots = factor * (long long)fallbackBackoffBaseWaitSlots;
+    long long maxInt = std::numeric_limits<int>::max();
+    if (slots > maxInt)
+        return (int)maxInt;
+    return (int)slots;
+}
+
+void Ter_Dlk_KiWan::updateSatDetectBackoff(bool detectionSuccess)
+{
+    if (!enableSatDetectFallback || !satDetectConfigured)
+        return;
+
+    if (detectionSuccess) {
+        fallbackBackoffConsecutiveFailures = 0;
+        if (fallbackBackoffLevel > 0)
+            fallbackBackoffLevel--;
+    }
+    else {
+        fallbackBackoffConsecutiveFailures++;
+        if (fallbackBackoffConsecutiveFailures >= fallbackBackoffFailuresToIncrease) {
+            fallbackBackoffConsecutiveFailures = 0;
+            if (fallbackBackoffLevel < fallbackBackoffMaxLevel)
+                fallbackBackoffLevel++;
+        }
+    }
+
+    maxFallbackBackoffLevelReached = std::max(maxFallbackBackoffLevelReached, fallbackBackoffLevel);
+    fallbackBackoffWaitSlotsRemaining = computeFallbackBackoffWaitSlots();
+
+    EV << "Ter_Dlk_KiWan backoff: result=" << (detectionSuccess ? "success" : "failure")
+       << ", level=" << fallbackBackoffLevel
+       << ", waitSlots=" << fallbackBackoffWaitSlotsRemaining
+       << ", failStreak=" << fallbackBackoffConsecutiveFailures << endl;
+}
+
+void Ter_Dlk_KiWan::updateSatDetectFallback(bool detectionSuccess)
+{
+    if (!enableSatDetectFallback || !satDetectConfigured)
+        return;
+
+    fallbackRecentDetectionResults.push_back(detectionSuccess);
+    if (detectionSuccess)
+        fallbackRecentSuccessCount++;
+
+    while ((int)fallbackRecentDetectionResults.size() > fallbackWindowSize) {
+        bool oldest = fallbackRecentDetectionResults.front();
+        fallbackRecentDetectionResults.pop_front();
+        if (oldest)
+            fallbackRecentSuccessCount--;
+    }
+
+    if ((int)fallbackRecentDetectionResults.size() < fallbackWindowSize)
+        return;
+
+    const double successRatio = (double)fallbackRecentSuccessCount / (double)fallbackWindowSize;
+    const double disableThreshold = fallbackTargetRatio * (1.0 - fallbackDisableMarginPercent / 100.0);
+    const double enableThreshold = fallbackTargetRatio * (1.0 + fallbackEnableMarginPercent / 100.0);
+
+    if (enableSatDetect && successRatio < disableThreshold) {
+        enableSatDetect = false;
+        numFallbackDisableSwitches++;
+        EV << "Ter_Dlk_KiWan fallback: disabling sat-detect, successRatio="
+           << successRatio << " < disableThreshold =" << disableThreshold << endl;
+    }
+    else if (!enableSatDetect && successRatio > enableThreshold) {
+        enableSatDetect = true;
+        numFallbackEnableSwitches++;
+        EV << "Ter_Dlk_KiWan fallback: enabling sat-detect, successRatio="
+           << successRatio << " > enableThreshold =" << enableThreshold << endl;
+    }
+}
+
+void Ter_Dlk_KiWan::handleDetectionBatchEndForServer(TxServer &server) {
+    EV << "Node " << address << " at time " << simTime()
+       << ": server " << server.serverIndex
+       << " detection batch #" << server.currentDetectCount << " completed" << endl;
+
+    this->radio->setRadioMode(IRadio::RADIO_MODE_SLEEP);
+
+    if (server.satelliteDetected) {
+        server.state = SERVER_TRANSMITTING;
+        startTransmissionsInSlot(server, true);
+    } else if (server.currentDetectCount < Ndetect) {
+        // More batches to try
+        scheduleAt(simTime() + tsdIdle, server.eventStartDetection);
+    } else {
+        // All batches failed — skip slot
+        EV << "Node " << address << " at time " << simTime()
+           << ": server " << server.serverIndex
+           << " all batches failed, skipping slot" << endl;
+        server.state = SERVER_SLOT_WAIT;
+        scheduleNextSlot(server);
+    }
+}
+
+// ==========================================================================
+// Satellite visibility check (shared across servers)
+// ==========================================================================
 
 bool Ter_Dlk_KiWan::isSatelliteInView() {
     // Get terminal's mobility
     cModule *terminalNode = getParentModule()->getParentModule();
-    cModule *mobilityModule = terminalNode->getSubmodule("mob"); 
+    cModule *mobilityModule = terminalNode->getSubmodule("mob");
     if (!mobilityModule) {
         EV_WARN << "No mobility module found for terminal" << endl;
         return false;
     }
-    
+
     auto terminalMobility = dynamic_cast<mobility::Ter_Mob *>(mobilityModule);
     if (!terminalMobility) {
         EV_WARN << "Mobility module is not Ter_Mob type" << endl;
         return false;
     }
-    
+
     double terminalLatDeg = terminalMobility->getLatitude();
     double terminalLonDeg = terminalMobility->getLongitude();
-    double terminalAltKm = terminalMobility->getCurrentPosition().z / 1000.0; // Convert to km
-    
+    double terminalAltKm  = terminalMobility->getCurrentPosition().z / 1000.0;
+
     // Get the radio medium to access all radios
     cModule *networkModule = getSimulation()->getSystemModule();
-    cModule *mediumModule = nullptr;
-    
-    // Search for medium module
+    cModule *mediumModule  = nullptr;
+
     for (cModule::SubmoduleIterator it(networkModule); !it.end(); ++it) {
         cModule *submodule = *it;
-        if (strstr(submodule->getFullName(), "medium") != nullptr || 
+        if (strstr(submodule->getFullName(), "medium") != nullptr ||
             strstr(submodule->getNedTypeName(), "Medium") != nullptr) {
             mediumModule = submodule;
             break;
         }
     }
-    
+
     if (!mediumModule) {
         EV_WARN << "Could not find radio medium module" << endl;
         return false;
     }
-    
-    // Get list of all radios from medium
+
     auto radioMedium = dynamic_cast<IRadioMedium *>(mediumModule);
     if (!radioMedium) {
         EV_WARN << "Medium module is not IRadioMedium type" << endl;
         return false;
     }
-    // Check all radios for satellites using the medium communication cache
+
     const ICommunicationCache *communicationCache = radioMedium->getCommunicationCache();
     if (!communicationCache) {
         EV_WARN << "Radio medium has no communication cache" << endl;
@@ -799,23 +823,66 @@ bool Ter_Dlk_KiWan::isSatelliteInView() {
 
         double satelliteLatDeg = satMobility->getLatitude();
         double satelliteLonDeg = satMobility->getLongitude();
-        double satelliteAltKm = satMobility->getAltitude();
+        double satelliteAltKm  = satMobility->getAltitude();
 
-        auto angles = antenna::mobility::computeTerminalSatelliteElevationAzimuth(terminalLatDeg, terminalLonDeg, terminalAltKm,
-                                              satelliteLatDeg, satelliteLonDeg, satelliteAltKm);
+        auto angles = antenna::mobility::computeTerminalSatelliteElevationAzimuth(
+                terminalLatDeg, terminalLonDeg, terminalAltKm,
+                satelliteLatDeg, satelliteLonDeg, satelliteAltKm);
         const double elevationDeg = angles.elevationDeg;
 
-        if (debugOutput) {
-            std::cout << "Node " << address << " at time " << simTime() << ": checking satellite at elevation " << elevationDeg << " degrees" << endl;
-        }
-
         if (elevationDeg >= minimumElevation) {
-            EV << "Satellite in view with elevation " << elevationDeg << " >= " << minimumElevation << " degrees" << endl;
+            EV << "Satellite in view with elevation " << elevationDeg
+               << " >= " << minimumElevation << " degrees" << endl;
             satelliteInView = true;
         }
     });
 
     return satelliteInView;
+}
+
+// ==========================================================================
+// Frame encapsulation
+// ==========================================================================
+
+Packet *Ter_Dlk_KiWan::encapsulate(Packet *msg) {
+    auto frame = makeShared<KiWanFrame>();
+    frame->setKind(UL_DATA);
+    frame->setId(globalPacketID);
+    frame->setReceiverAddress(MacAddress::BROADCAST_ADDRESS);
+    frame->setTransmitterAddress(this->getAddress());
+    frame->setLoRaSF(KIWAN_LORA_SF);
+    frame->setLoRaTP(KIWAN_LORA_TP);
+    frame->setLoRaCR(KIWAN_LORA_CR);
+    frame->setLoRaBW(inet::units::values::Hz(KIWAN_LORA_BW_HZ));
+    frame->setLoRaCF(inet::units::values::Hz(KIWAN_LORA_CF_HZ));
+    frame->setSrcId(this->getId());
+    frame->setQueuedAt(simTime().dbl());
+    frame->setChunkLength(b(128));
+    msg->insertAtFront(frame);
+
+    globalPacketID++;
+    return msg;
+}
+
+// ==========================================================================
+// Radio signal handling & utilities
+// ==========================================================================
+
+void Ter_Dlk_KiWan::receiveSignal(cComponent *source, simsignal_t signalID, intval_t value, cObject *details)
+{
+    Enter_Method_Silent();
+    if (signalID == IRadio::transmissionStateChangedSignal) {
+        IRadio::TransmissionState newState = (IRadio::TransmissionState)value;
+        if (transmissionState == IRadio::TRANSMISSION_STATE_TRANSMITTING &&
+            newState == IRadio::TRANSMISSION_STATE_IDLE) {
+            this->radio->setRadioMode(IRadio::RADIO_MODE_SLEEP);
+        }
+        transmissionState = newState;
+    }
+}
+
+void Ter_Dlk_KiWan::sendDown(cMessage *message) {
+    send(message, "lowerLayerOut");
 }
 
 MacAddress Ter_Dlk_KiWan::getAddress() {

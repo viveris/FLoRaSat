@@ -40,6 +40,8 @@ protected:
     double rxAntennaGain_a;
     double rxAntennaGain_b;
     double rxAntennaGain_c;
+    double adjustment_dB;
+    double txAntennaPatternAdjustement_dB;
 
     bool enableDoppler;
     
