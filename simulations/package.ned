@@ -27,7 +27,7 @@ network Florasat
         @display("bgb=2160,1080;bgi=background_earth_backup");
         int numTerminals = default(30);
         int numSatellites = default(16);
-        int numStations = default(1);
+        int nrOfGS = default(1);
 
     submodules:
         radioMedium: <default("LoRaMedium")> like IRadioMedium{
@@ -46,7 +46,7 @@ network Florasat
             @display("p=953,363");
         }
 
-        station[numStations]: Station {
+        station[nrOfGS]: Station {
             @display("p=1450,777");
         }
         topologyControl: ConstellationTopologyControl {

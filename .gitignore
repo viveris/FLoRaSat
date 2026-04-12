@@ -30,9 +30,11 @@ src/Makefile
 
 simulations/KiWanGen1/*
 simulation analysis/KiWan_Gen1/*
+simulation analysis/Helpers/*
 
 .settings/*
 simulations/**/results
+simulations/**/*Correction*
 !simulations/routing/results/
 simulations/**/results/*
 !simulations/routing/results/README.md
