@@ -1,9 +1,0 @@
-<map id="LayerForwarder.cc" name="LayerForwarder.cc">
-<area shape="rect" id="Node000001" title=" " alt="" coords="65,5,205,31"/>
-<area shape="rect" id="Node000002" href="$LayerForwarder_8h.html" title=" " alt="" coords="5,79,140,104"/>
-<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="127,33,94,70,90,66,123,29"/>
-<area shape="rect" id="Node000004" title=" " alt="" coords="165,79,231,104"/>
-<area shape="poly" id="edge3_Node000001_Node000004" title=" " alt="" coords="148,29,181,66,177,70,144,33"/>
-<area shape="rect" id="Node000003" title=" " alt="" coords="27,152,119,177"/>
-<area shape="poly" id="edge2_Node000002_Node000003" title=" " alt="" coords="75,104,75,138,70,138,70,104"/>
-</map>

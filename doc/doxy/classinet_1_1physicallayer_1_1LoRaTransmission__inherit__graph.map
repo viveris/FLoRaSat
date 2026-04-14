@@ -1,9 +1,0 @@
-<map id="inet::physicallayer::LoRaTransmission" name="inet::physicallayer::LoRaTransmission">
-<area shape="rect" id="Node000001" title=" " alt="" coords="168,79,315,119"/>
-<area shape="rect" id="Node000002" title=" " alt="" coords="5,5,144,31"/>
-<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="112,34,202,76,200,81,110,39"/>
-<area shape="rect" id="Node000003" title=" " alt="" coords="169,5,314,31"/>
-<area shape="poly" id="edge2_Node000001_Node000003" title=" " alt="" coords="244,44,244,79,239,79,239,44"/>
-<area shape="rect" id="Node000004" title=" " alt="" coords="339,5,445,31"/>
-<area shape="poly" id="edge3_Node000001_Node000004" title=" " alt="" coords="359,40,279,81,276,76,356,35"/>
-</map>

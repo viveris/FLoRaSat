@@ -1,9 +1,0 @@
-<map id="Graphical Class Hierarchy" name="Graphical Class Hierarchy">
-<area shape="rect" id="Node000000" title=" " alt="" coords="5,5,151,31"/>
-<area shape="rect" id="Node000001" href="$classinet_1_1physicallayer_1_1LoRaTransmission.html" title=" " alt="" coords="199,47,345,87"/>
-<area shape="poly" id="edge13_Node000000_Node000001" title=" " alt="" coords="143,32,199,46,198,51,141,37"/>
-<area shape="rect" id="Node000002" title=" " alt="" coords="25,55,131,80"/>
-<area shape="poly" id="edge14_Node000002_Node000001" title=" " alt="" coords="145,65,198,65,198,70,145,70"/>
-<area shape="rect" id="Node000003" title=" " alt="" coords="9,104,147,129"/>
-<area shape="poly" id="edge15_Node000003_Node000001" title=" " alt="" coords="141,98,198,83,199,89,143,103"/>
-</map>

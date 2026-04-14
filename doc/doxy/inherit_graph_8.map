@@ -1,7 +1,0 @@
-<map id="Graphical Class Hierarchy" name="Graphical Class Hierarchy">
-<area shape="rect" id="Node000000" href="$classcNoradBase.html" title=" " alt="" coords="5,31,105,56"/>
-<area shape="rect" id="Node000001" href="$classcNoradSDP4.html" title=" " alt="" coords="153,5,256,31"/>
-<area shape="poly" id="edge3_Node000000_Node000001" title=" " alt="" coords="118,30,153,24,154,29,119,35"/>
-<area shape="rect" id="Node000002" href="$classcNoradSGP4.html" title=" " alt="" coords="153,55,256,80"/>
-<area shape="poly" id="edge4_Node000000_Node000002" title=" " alt="" coords="119,51,154,56,153,62,118,56"/>
-</map>

@@ -1,9 +1,0 @@
-<map id="LoRaLogNormalShadowing.cc" name="LoRaLogNormalShadowing.cc">
-<area shape="rect" id="Node000001" title=" " alt="" coords="113,5,327,31"/>
-<area shape="rect" id="Node000002" href="$LoRaLogNormalShadowing_8h.html" title=" " alt="" coords="5,79,213,104"/>
-<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="204,33,141,73,138,69,201,28"/>
-<area shape="rect" id="Node000004" title=" " alt="" coords="237,79,424,104"/>
-<area shape="poly" id="edge3_Node000001_Node000004" title=" " alt="" coords="239,28,302,69,299,73,236,33"/>
-<area shape="rect" id="Node000003" title=" " alt="" coords="9,152,209,207"/>
-<area shape="poly" id="edge2_Node000002_Node000003" title=" " alt="" coords="112,104,112,138,107,138,107,104"/>
-</map>

@@ -1,9 +1,0 @@
-<map id="Graphical Class Hierarchy" name="Graphical Class Hierarchy">
-<area shape="rect" id="Node000000" title=" " alt="" coords="5,55,152,80"/>
-<area shape="rect" id="Node000001" href="$classchannel_1_1LoRaHataOkumura.html" title="This class implements the LoRaHataOkumura." alt="" coords="226,5,429,31"/>
-<area shape="poly" id="edge10_Node000000_Node000001" title=" " alt="" coords="152,49,199,39,257,28,258,33,201,45,153,54"/>
-<area shape="rect" id="Node000002" href="$classchannel_1_1LoRaLogNormalShadowing.html" title="This class implements the log normal shadowing model." alt="" coords="200,55,455,80"/>
-<area shape="poly" id="edge11_Node000000_Node000002" title=" " alt="" coords="166,65,200,65,200,70,166,70"/>
-<area shape="rect" id="Node000003" href="$classchannel_1_1LoRaPathLossOulu.html" title="This class implements the log normal shadowing model." alt="" coords="227,104,427,129"/>
-<area shape="poly" id="edge12_Node000000_Node000003" title=" " alt="" coords="157,80,263,101,262,107,156,85"/>
-</map>

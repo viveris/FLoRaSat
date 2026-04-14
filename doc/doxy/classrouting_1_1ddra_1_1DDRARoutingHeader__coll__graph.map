@@ -1,5 +1,0 @@
-<map id="routing::ddra::DDRARoutingHeader" name="routing::ddra::DDRARoutingHeader">
-<area shape="rect" id="Node000001" title="Class generated from Global/Messages/_30_Network/DDRARoutingHeader.msg:18 by opp_msgtool." alt="" coords="5,79,207,119"/>
-<area shape="rect" id="Node000002" title=" " alt="" coords="39,5,173,31"/>
-<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="109,44,109,79,103,79,103,44"/>
-</map>

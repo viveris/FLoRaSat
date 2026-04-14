@@ -1,9 +1,0 @@
-<map id="LoRaAppPacket_m.h" name="LoRaAppPacket_m.h">
-<area shape="rect" id="Node000001" title=" " alt="" coords="147,5,300,31"/>
-<area shape="rect" id="Node000002" title=" " alt="" coords="5,86,97,111"/>
-<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="199,33,90,83,88,78,197,28"/>
-<area shape="rect" id="Node000003" title=" " alt="" coords="121,86,325,111"/>
-<area shape="poly" id="edge2_Node000001_Node000003" title=" " alt="" coords="226,31,226,72,221,72,221,31"/>
-<area shape="rect" id="Node000004" title=" " alt="" coords="350,79,505,119"/>
-<area shape="poly" id="edge3_Node000001_Node000004" title=" " alt="" coords="254,28,366,71,365,76,252,33"/>
-</map>

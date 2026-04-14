@@ -1,7 +1,0 @@
-<map id="routing::CstRoutingTag" name="routing::CstRoutingTag">
-<area shape="rect" id="Node000001" title="Class generated from Global/Messages/_30_Network/Net_CstRoutingTag.msg:25 by opp_msgtool." alt="" coords="41,93,210,119"/>
-<area shape="rect" id="Node000002" title=" " alt="" coords="5,5,115,31"/>
-<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="79,40,118,91,114,94,75,43"/>
-<area shape="rect" id="Node000003" href="$structrouting_1_1Hop.html" title="Struct generated from Global/Messages/_30_Network/Net_CstRoutingTag.msg:17 by opp_msgtool." alt="" coords="139,5,242,31"/>
-<area shape="poly" id="edge2_Node000001_Node000003" title=" " alt="" coords="176,43,137,94,132,91,171,40"/>
-</map>

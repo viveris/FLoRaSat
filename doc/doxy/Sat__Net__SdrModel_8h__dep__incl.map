@@ -1,9 +1,0 @@
-<map id="Sat_Net_SdrModel.h" name="Sat_Net_SdrModel.h">
-<area shape="rect" id="Node000001" title=" " alt="" coords="111,5,264,31"/>
-<area shape="rect" id="Node000002" href="$Sat__Net__SdrModel_8cc.html" title=" " alt="" coords="5,79,164,104"/>
-<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="161,41,103,81,100,76,158,36"/>
-<area shape="rect" id="Node000003" href="$Sat__Net__StoreAndForward_8h.html" title=" " alt="" coords="189,79,391,104"/>
-<area shape="poly" id="edge2_Node000001_Node000003" title=" " alt="" coords="217,36,275,76,272,81,214,41"/>
-<area shape="rect" id="Node000004" href="$Sat__Net__StoreAndForward_8cc.html" title=" " alt="" coords="185,152,395,177"/>
-<area shape="poly" id="edge3_Node000003_Node000004" title=" " alt="" coords="293,118,293,152,287,152,287,118"/>
-</map>

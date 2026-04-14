@@ -1,5 +1,0 @@
-<map id="satellite::Sat_Net_DropPacketTag" name="satellite::Sat_Net_DropPacketTag">
-<area shape="rect" id="Node000001" title="Class generated from Global/Messages/_30_Network/Net_DropPacketTag.msg:9 by opp_msgtool." alt="" coords="5,79,140,119"/>
-<area shape="rect" id="Node000002" title=" " alt="" coords="18,5,127,31"/>
-<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="75,44,75,79,70,79,70,44"/>
-</map>

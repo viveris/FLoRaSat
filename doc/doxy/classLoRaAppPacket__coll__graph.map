@@ -1,7 +1,0 @@
-<map id="LoRaAppPacket" name="LoRaAppPacket">
-<area shape="rect" id="Node000001" title="Class generated from Global/Messages/_40_Application/LoRaAppPacket.msg:49 by opp_msgtool." alt="" coords="84,93,205,119"/>
-<area shape="rect" id="Node000002" title=" " alt="" coords="5,5,140,31"/>
-<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="93,39,137,91,133,95,89,43"/>
-<area shape="rect" id="Node000003" href="$classLoRaOptions.html" title="Class generated from Global/Messages/_40_Application/LoRaAppPacket.msg:34 by opp_msgtool." alt="" coords="165,5,269,31"/>
-<area shape="poly" id="edge2_Node000001_Node000003" title=" " alt="" coords="200,43,157,95,153,91,196,39"/>
-</map>

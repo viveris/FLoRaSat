@@ -1,9 +1,0 @@
-<map id="ccoord.cc" name="ccoord.cc">
-<area shape="rect" id="Node000001" title=" " alt="" coords="5,5,88,31"/>
-<area shape="rect" id="Node000002" href="$ccoord_8h.html" title=" " alt="" coords="8,79,85,104"/>
-<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="49,31,49,65,44,65,44,31"/>
-<area shape="rect" id="Node000003" href="$globals_8h.html" title=" " alt="" coords="6,152,87,177"/>
-<area shape="poly" id="edge2_Node000002_Node000003" title=" " alt="" coords="49,104,49,138,44,138,44,104"/>
-<area shape="rect" id="Node000004" title=" " alt="" coords="15,225,78,251"/>
-<area shape="poly" id="edge3_Node000003_Node000004" title=" " alt="" coords="49,178,49,212,44,212,44,178"/>
-</map>

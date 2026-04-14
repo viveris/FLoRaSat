@@ -1,9 +1,0 @@
-<map id="Timer.h" name="Timer.h">
-<area shape="rect" id="Node000001" title=" " alt="" coords="91,5,161,31"/>
-<area shape="rect" id="Node000002" title=" " alt="" coords="5,79,68,104"/>
-<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="113,33,64,72,60,68,110,29"/>
-<area shape="rect" id="Node000003" title=" " alt="" coords="93,79,159,104"/>
-<area shape="poly" id="edge2_Node000001_Node000003" title=" " alt="" coords="129,31,129,65,123,65,123,31"/>
-<area shape="rect" id="Node000004" title=" " alt="" coords="184,79,276,104"/>
-<area shape="poly" id="edge3_Node000001_Node000004" title=" " alt="" coords="144,28,203,68,200,73,141,33"/>
-</map>

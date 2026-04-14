@@ -1,7 +1,0 @@
-<map id="statistics.utils.Config" name="statistics.utils.Config">
-<area shape="rect" id="Node000001" title=" " alt="" coords="5,137,164,163"/>
-<area shape="rect" id="Node000002" title=" " alt="" coords="10,5,55,31"/>
-<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="30,45,28,78,30,96,36,112,47,125,60,135,57,139,43,129,32,115,25,97,22,79,24,44"/>
-<area shape="rect" id="Node000003" title=" " alt="" coords="113,5,163,31"/>
-<area shape="poly" id="edge2_Node000001_Node000003" title=" " alt="" coords="135,45,125,78,111,115,96,138,92,135,106,112,120,77,130,43"/>
-</map>
