@@ -176,6 +176,7 @@ W CustomPHYAnalogModel::computeReceptionPower(const IRadio *receiverRadio, const
 
     // Remove the transmit power of the antenna pattern
     txAntennaGain_dB  -= txAntennaPatternAdjustement_dB;
+    txAntennaGain = math::dB2fraction(txAntennaGain_dB);
 
     
     EV_INFO << "Link budget calculation:" << endl;

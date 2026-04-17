@@ -185,13 +185,13 @@ void Sat_Net_PacketHandler::sendMessage(Packet *pkt, ISLDirection dir, bool sile
     Enter_Method("sendMessage");
     EV << "Sat_Net_PacketHandler::sendMessage" <<endl;
     cGate *outputGate = getOutputGate(dir, dstGs);
-    EV << "outputGate->getName(): "<< outputGate->getName() <<endl;
     if (outputGate == nullptr) {
         take(pkt);
         EV_ERROR << "Cannot send packet: no valid output gate for direction " << static_cast<int>(dir) << endl;
         dropPacket(pkt, PacketDropReason::NO_ROUTE_FOUND, silent);
         return;
     }
+    EV << "outputGate->getName(): "<< outputGate->getName() <<endl;
 
     if (!outputGate->isConnected()) {
         take(pkt);

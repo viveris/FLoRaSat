@@ -53,7 +53,7 @@ void Sat_Net_StoreAndForward::handlePacket(inet::Packet* pkt) {
         << " (GS " << connectedGsId << ")" << endl;
 
     // Forward through the packet handler
-    sender->sendMessage(pkt, ISLDirection::GROUNDLINK, false, connectedGateIndex);
+    sender->sendMessage(pkt, ISLDirection::GROUNDLINK, false, connectedGsId);
         return;
     }
     
@@ -113,6 +113,7 @@ void Sat_Net_StoreAndForward::checkAndForwardStoredPackets() {
         return;
     }
     
+    // Verify the connection is actually available (defensive check against topology update races)
     // Find the first available ground station
     int connectedGsId = -1;
     int connectedGateIndex = -1;
@@ -126,8 +127,11 @@ void Sat_Net_StoreAndForward::checkAndForwardStoredPackets() {
         }
     }
     
+    // If the connection flag says connected but no valid gate exists, this is a race condition
+    // caused by topology updates. Reset the flag and do not proceed.
     if (connectedGsId == -1 || connectedGateIndex == -1) {
-        EV_WARN << "Ground station connection flag is true but no actual connection found" << endl;
+        EV_WARN << "Ground station connection flag is true but no actual connection found (topology race). Resetting flag." << endl;
+        isConnectedToGroundStation = false;
         return;
     }
     
@@ -168,22 +172,23 @@ void Sat_Net_StoreAndForward::tryForwardNextStoredPacket() {
             break;
         }
     }
-    
+
     if (connectedGsId == -1 || connectedGateIndex == -1) {
-        EV_WARN << "Ground station connection lost during forwarding, stopping" << endl;
+        EV_WARN << "Ground station connection lost during forwarding (topology update race), stopping" << endl;
+        // Mark as disconnected to prevent re-entry into this state
+        isConnectedToGroundStation = false;
         return;
     }
     
     // Dequeue and forward one packet
     inet::Packet* pkt = sdrModel->dequeueNextPacket();
     if (pkt != nullptr) {
-        EV_DEBUG << "Packet dequeued: ID=" << pkt->getId() 
-                << ", Remaining queue size=" << sdrModel->getQueueSize() << endl;
-        EV_DEBUG << "Processing stored packet: ID=" << pkt->getId()
-                << ", forwarding to available GS=" << connectedGsId << endl;
+        EV_INFO << "Processing stored packet: ID=" << pkt->getId()
+                << ", forwarding to available GS=" << connectedGsId << " via gate " << connectedGateIndex << endl;
         
         // Send the packet through the packet handler (which has its own queuing)
-        sender->sendMessage(pkt, ISLDirection::GROUNDLINK, false, connectedGateIndex);
+        // Note: sendMessage will handle nullptr gates gracefully and drop the packet with diagnostics
+        sender->sendMessage(pkt, ISLDirection::GROUNDLINK, false, connectedGsId);
         
         // Schedule the next forwarding attempt
         // The packet handler will queue it properly, but we should space out our forwarding
@@ -194,7 +199,7 @@ void Sat_Net_StoreAndForward::tryForwardNextStoredPacket() {
             simtime_t nextForwardTime = simTime() + SimTime(1, SIMTIME_MS);
             scheduleAt(nextForwardTime, forwardingTimer);
         } else {
-            EV_DEBUG << "All stored packets have been forwarded" << endl;
+            EV_INFO << "All stored packets have been forwarded" << endl;
         }
     }
 }
