@@ -97,7 +97,7 @@ Currently, we support a single sample scenario comprising 16 satellites in a gri
 		- Lora/LoRaWAN Network server (from FLoRa)
 
 ## Automatic Installation
-The following link allows you to automatically install OMNeT++ 6.3.0 and FLoRaSat on a Linux machine (WSL or otherwise). It will also create a _workspace_ folder inside OMNeT's directories, *which should be selected as the default workspace when OMNeT is opened for the first time*. Be aware that this will create an OMNeT++ installation in the current directory:
+The _fresh_install.sh_ script in the root folder allows you to automatically install OMNeT++ 6.3.0 and FLoRaSat on a Linux machine (WSL or otherwise). It will also create a _workspace_ folder inside OMNeT's directories, *which should be selected as the default workspace when OMNeT is opened for the first time*. Be aware that this will create an OMNeT++ installation in the current directory:
 
 To run this script:
 ```bash
