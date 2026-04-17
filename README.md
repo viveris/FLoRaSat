@@ -1,6 +1,6 @@
 # FLoRaSat
 
-FLoRaSat (Framework for LoRa-based Satellite networks) is an Omnet++ based discrete-event simulator to carry out end-to-end satellite IoT simulations based on LoRa and LoRaWAN adaptations for the space domain. 
+FLoRaSat (Framework for Layer-Oriented Resource-Aware Satellite Network) is an Omnet++ based discrete-event simulator to carry out end-to-end satellite IoT simulations based on LoRa and LoRaWAN adaptations for the space domain. 
 
 A general introduction to the topic is provided in [1]. A description of the early realease of FLoRaSat can be found in [2]. Part of the tool is being developed in the context of the [STEREO](https://project.inria.fr/stereo) ANR project.
 
@@ -96,9 +96,21 @@ Currently, we support a single sample scenario comprising 16 satellites in a gri
 	- Network Server
 		- Lora/LoRaWAN Network server (from FLoRa)
 
+## Automatic Installation
+The following link allows you to automatically install OMNeT++ 6.3.0 and FLoRaSat on a Linux machine (WSL or otherwise). It will also create a _workspace_ folder inside OMNeT's directories, *which should be selected as the default workspace when OMNeT is opened for the first time*. Be aware that this will create an OMNeT++ installation in the current directory:
+
+To run this script:
+```bash
+chmod +x fresh_install.sh
+./fresh_install.sh
+omnetpp
+```
+
+The last line launches the OMNeT++ GUI. Note that you will need to run `source ~/omnetpp-6.3.0/setenv` each time you want to start OMNeT++ from the terminal, or add this line to your `.bashrc` so you no longer have to do it manually.
 
 
-## Installation
+
+## Manual Installation
 
 1. Install OpenSSL with `sudo apt-get install libssl-dev`
 
