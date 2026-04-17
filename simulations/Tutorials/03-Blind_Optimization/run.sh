@@ -8,7 +8,7 @@
   --image-path=../../images:/home/bct4994/Documents/inet4.5/images \
   -l ../../src/florasat \
   -l /home/bct4994/Documents/inet4.5/src/INET \
-  -u Cmdenv -c Visibility \
+  -u Cmdenv -c Blind_Optimization \
   --cmdenv-express-mode=true \
   --cmdenv-status-frequency=10s \
   --*.visualizer.*.enabled=false \
